@@ -13,11 +13,11 @@ use crate::{
         SubmitOutcome, WatchSubmissions,
     },
 };
-use anyhow::{anyhow, bail, Context as _};
+use anyhow::{Context as _, anyhow, bail};
 use chrono::{DateTime, FixedOffset, Local, Utc};
 use easy_ext::ext;
 use either::Either;
-use indexmap::{indexmap, IndexMap};
+use indexmap::{IndexMap, indexmap};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use itertools::Itertools as _;
 use maplit::{btreemap, hashmap, hashset};
@@ -641,10 +641,10 @@ fn retrieve_sample_test_cases(
                 })
                 .collect::<IndexMap<_, _>>();
 
-            if let Some(only) = only {
-                if !only.is_empty() {
-                    bail!("No such problems: {:?}", only);
-                }
+            if let Some(only) = only
+                && !only.is_empty()
+            {
+                bail!("No such problems: {:?}", only);
             }
 
             btreemap!(contest => (contest_display_name, indexes_and_urls))
@@ -1047,9 +1047,11 @@ fn watch_submissions(
 
                     let VerdictProgress { interval, result } = trap!(res.json().await);
 
-                    let VerdictProgressResult { html } = trap!(result
-                        .get(&id)
-                        .with_context(|| format!("Not found: `{}`", id)));
+                    let VerdictProgressResult { html } = trap!(
+                        result
+                            .get(&id)
+                            .with_context(|| format!("Not found: `{}`", id))
+                    );
 
                     let text = tokio::task::block_in_place(|| {
                         Html::parse_fragment(html)
@@ -1358,11 +1360,7 @@ impl Html {
                 .attr("value")?
                 .to_owned();
 
-            if token.is_empty() {
-                None
-            } else {
-                Some(token)
-            }
+            if token.is_empty() { None } else { Some(token) }
         })()
         .with_context(|| "Could not find the CSRF token")
     }

@@ -59,16 +59,16 @@ mod yukicoder;
 
 pub use crate::web::{
     atcoder::{
-        contest_id_from_url as atcoder_contest_id, Atcoder, AtcoderParticipateTarget,
-        AtcoderRetrieveFullTestCasesCredentials, AtcoderRetrieveLanguagesTarget,
-        AtcoderRetrieveSubmissionSummariesOutcome, AtcoderRetrieveSubmissionSummariesTarget,
-        AtcoderWatchSubmissionsTarget,
+        Atcoder, AtcoderParticipateTarget, AtcoderRetrieveFullTestCasesCredentials,
+        AtcoderRetrieveLanguagesTarget, AtcoderRetrieveSubmissionSummariesOutcome,
+        AtcoderRetrieveSubmissionSummariesTarget, AtcoderWatchSubmissionsTarget,
+        contest_id_from_url as atcoder_contest_id,
     },
     codeforces::{
-        contest_id_from_url as codeforces_contest_id, Codeforces, CodeforcesLoginCredentials,
-        CodeforcesParticipateCredentials, CodeforcesParticipateTarget,
-        CodeforcesRetrieveLanguagesCredentials, CodeforcesRetrieveLanguagesTarget,
-        CodeforcesRetrieveSampleTestCasesCredentials, CodeforcesSubmitCredentials,
+        Codeforces, CodeforcesLoginCredentials, CodeforcesParticipateCredentials,
+        CodeforcesParticipateTarget, CodeforcesRetrieveLanguagesCredentials,
+        CodeforcesRetrieveLanguagesTarget, CodeforcesRetrieveSampleTestCasesCredentials,
+        CodeforcesSubmitCredentials, contest_id_from_url as codeforces_contest_id,
     },
     yukicoder::{
         Yukicoder, YukicoderRetrieveFullTestCasesCredentials, YukicoderRetrieveTestCasesTargets,
@@ -77,7 +77,7 @@ pub use crate::web::{
 };
 
 use crate::testsuite::TestSuite;
-use anyhow::{anyhow, bail, Context as _};
+use anyhow::{Context as _, anyhow, bail};
 use cookie_store::CookieStore;
 use derivative::Derivative;
 use derive_more::{Display, From};
@@ -88,10 +88,11 @@ use indexmap::IndexMap;
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 use itertools::Itertools as _;
 use prettytable::{
+    Table,
     format::{FormatBuilder, LinePosition, LineSeparator},
-    row, Table,
+    row,
 };
-use reqwest::{header, redirect::Policy, Method, StatusCode};
+use reqwest::{Method, StatusCode, header, redirect::Policy};
 use scraper::Html;
 use serde::{Deserialize, Serialize, Serializer};
 use std::{
@@ -261,7 +262,7 @@ impl RetrieveLanguagesOutcome {
         serde_json::to_string(self).expect("should not fail")
     }
 
-    pub fn to_table(&self) -> impl fmt::Display {
+    pub fn to_table(&self) -> impl fmt::Display + use<> {
         let mut table = Table::new();
 
         *table.get_format() = FormatBuilder::new()
@@ -465,12 +466,11 @@ impl CookieStorage {
                 let mut file = file.lock().unwrap();
 
                 let new_file = if file.is_none() {
-                    if let Some(parent) = path.parent() {
-                        if !parent.exists() {
-                            std::fs::create_dir_all(parent).with_context(|| {
-                                format!("Could not create `{}`", parent.display())
-                            })?;
-                        }
+                    if let Some(parent) = path.parent()
+                        && !parent.exists()
+                    {
+                        std::fs::create_dir_all(parent)
+                            .with_context(|| format!("Could not create `{}`", parent.display()))?;
                     }
 
                     let new_file = File::create(path)

@@ -1,2 +1,3 @@
 [workspace]
 members = ["snowchains_core"]
+resolver = "3"

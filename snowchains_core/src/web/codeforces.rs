@@ -1,16 +1,16 @@
 use crate::{
     testsuite::{BatchTestSuite, Match, PartialBatchTestCase, TestSuite},
     web::{
-        codeforces::api::SessionMutExt as _, CookieStorage, Exec, Login, LoginOutcome, Participate,
-        ParticipateOutcome, Platform, ProblemInContest, ProblemsInContest, ResponseExt as _,
-        RetrieveLanguages, RetrieveLanguagesOutcome, RetrieveTestCases, RetrieveTestCasesOutcome,
+        CookieStorage, Exec, Login, LoginOutcome, Participate, ParticipateOutcome, Platform,
+        ProblemInContest, ProblemsInContest, ResponseExt as _, RetrieveLanguages,
+        RetrieveLanguagesOutcome, RetrieveTestCases, RetrieveTestCasesOutcome,
         RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest, Session,
-        SessionMut, Shell, Submit, SubmitOutcome,
+        SessionMut, Shell, Submit, SubmitOutcome, codeforces::api::SessionMutExt as _,
     },
 };
-use anyhow::{bail, Context as _};
+use anyhow::{Context as _, bail};
 use easy_ext::ext;
-use indexmap::{indexmap, IndexMap};
+use indexmap::{IndexMap, indexmap};
 use itertools::Itertools as _;
 use maplit::btreemap;
 use once_cell::sync::Lazy;
@@ -196,10 +196,10 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Codeforces<'_> {
                     .extract_problems()?
                     .into_iter()
                     .map(|(index, display_name, url)| {
-                        if let Some(problem_indices) = &mut problem_indices {
-                            if !problem_indices.remove(&index) {
-                                return Ok(None);
-                            }
+                        if let Some(problem_indices) = &mut problem_indices
+                            && !problem_indices.remove(&index)
+                        {
+                            return Ok(None);
                         }
 
                         let test_suite = sess
@@ -223,10 +223,10 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Codeforces<'_> {
                     .collect::<anyhow::Result<Vec<_>>>()?,
             );
 
-            if let Some(problem_indices) = problem_indices {
-                if !problem_indices.is_empty() {
-                    bail!("No such problem indices: {:?}", problem_indices);
-                }
+            if let Some(problem_indices) = problem_indices
+                && !problem_indices.is_empty()
+            {
+                bail!("No such problem indices: {:?}", problem_indices);
             }
         }
 
@@ -451,7 +451,10 @@ fn participate(
             .status();
 
         let outcome = if status == 200 {
-            todo!("Contest registration for Codeforces is not yet implemented. Please open {} in browser", url);
+            todo!(
+                "Contest registration for Codeforces is not yet implemented. Please open {} in browser",
+                url
+            );
         } else {
             ParticipateOutcome::AlreadyParticipated
         };
@@ -643,8 +646,8 @@ mod api {
     use anyhow::anyhow;
     use rand::Rng as _;
     use serde::{
-        de::{DeserializeOwned, Deserializer, Error as _},
         Deserialize,
+        de::{DeserializeOwned, Deserializer, Error as _},
     };
     use sha2::{Digest as _, Sha512};
     use std::time::SystemTime;

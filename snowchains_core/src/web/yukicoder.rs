@@ -4,14 +4,14 @@ use crate::{
         TestSuite,
     },
     web::{
-        yukicoder::api::SessionMutExt as _, Exec, Platform, ResponseExt as _,
-        RetrieveFullTestCases, RetrieveLanguages, RetrieveLanguagesOutcome, RetrieveTestCases,
-        RetrieveTestCasesOutcome, RetrieveTestCasesOutcomeProblem,
-        RetrieveTestCasesOutcomeProblemContest, RetrieveTestCasesOutcomeProblemTextFiles, Session,
-        SessionMut, Shell, Submit, SubmitOutcome,
+        Exec, Platform, ResponseExt as _, RetrieveFullTestCases, RetrieveLanguages,
+        RetrieveLanguagesOutcome, RetrieveTestCases, RetrieveTestCasesOutcome,
+        RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest,
+        RetrieveTestCasesOutcomeProblemTextFiles, Session, SessionMut, Shell, Submit,
+        SubmitOutcome, yukicoder::api::SessionMutExt as _,
     },
 };
-use anyhow::{bail, Context as _};
+use anyhow::{Context as _, bail};
 use easy_ext::ext;
 use either::Either;
 use indexmap::indexmap;
@@ -382,10 +382,10 @@ fn retrieve_samples(
             for (index, problem_id) in problem_id_list.into_iter().enumerate() {
                 let index = char::from(index as u8 + b'A');
 
-                if let Some(not_found) = &mut not_found {
-                    if !not_found.remove(&index) {
-                        continue;
-                    }
+                if let Some(not_found) = &mut not_found
+                    && !not_found.remove(&index)
+                {
+                    continue;
                 }
 
                 let api::Problem { no, title, .. } = sess.get_problem_by_problem_id(problem_id)?;
@@ -402,10 +402,10 @@ fn retrieve_samples(
                 });
             }
 
-            if let Some(not_found) = not_found {
-                if !not_found.is_empty() {
-                    bail!("No such problem: {:?}", not_found);
-                }
+            if let Some(not_found) = not_found
+                && !not_found.is_empty()
+            {
+                bail!("No such problem: {:?}", not_found);
             }
         }
         YukicoderRetrieveTestCasesTargets::Urls(urls) => {

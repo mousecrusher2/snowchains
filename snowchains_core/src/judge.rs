@@ -1,6 +1,6 @@
 use crate::testsuite::{BatchTestCase, CheckerShell, ExpectedOutput};
 use anyhow::{anyhow, bail};
-use futures_util::{select, FutureExt as _};
+use futures_util::{FutureExt as _, select};
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 use std::{
     cmp,
@@ -136,13 +136,13 @@ impl JudgeOutcome {
         }
 
         fn parse_to_tokens(text: &str, highlight_numbers: bool) -> Vec<Token<'_>> {
+            use nom::IResult;
             use nom::branch::alt;
             use nom::bytes::complete::take_while1;
             use nom::character::complete::char;
             use nom::combinator::recognize;
             use nom::multi::{many0, many1};
             use nom::number::complete::recognize_float;
-            use nom::IResult;
 
             let (_, tokens) = many0(alt((
                 spc_lf,
@@ -358,9 +358,7 @@ impl Verdict {
 
 #[derive(Copy, Clone, Debug, derive_more::Display)]
 pub enum WrongAnswerNote {
-    #[display(
-        fmt = "whitespace-separated words matched. try setting `match` to `SplitWhitespace`"
-    )]
+    #[display(fmt = "whitespace-separated words matched. try setting `match` to `SplitWhitespace`")]
     WordsMatched,
 }
 

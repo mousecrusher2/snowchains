@@ -1,10 +1,10 @@
-use anyhow::{bail, ensure, Context as _};
+use anyhow::{Context as _, bail, ensure};
 use camino::Utf8PathBuf;
 use humantime_serde::Serde;
-use ignore::{overrides::OverrideBuilder, WalkBuilder};
+use ignore::{WalkBuilder, overrides::OverrideBuilder};
 use itertools::{EitherOrBoth, Itertools as _};
 use maplit::hashmap;
-use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use std::{
     borrow::Borrow,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -186,13 +186,13 @@ impl BatchTestSuite {
             .map(|case| BatchTestCase::new(case, self.timelimit, &self.r#match))
             .collect();
 
-        if let Some(names) = names {
-            if !names.is_empty() {
-                bail!(
-                    "No such test cases: {:?}",
-                    names.iter().map(Borrow::borrow).collect::<BTreeSet<_>>(),
-                );
-            }
+        if let Some(names) = names
+            && !names.is_empty()
+        {
+            bail!(
+                "No such test cases: {:?}",
+                names.iter().map(Borrow::borrow).collect::<BTreeSet<_>>(),
+            );
         }
 
         Ok(cases)
@@ -787,20 +787,26 @@ extend: []
     fn expected_output_accepts() {
         assert!(DeterministicExpectedOutput::Pass.accepts("ミ゙"));
 
-        assert!(DeterministicExpectedOutput::Exact {
-            text: "1 2\n".into()
-        }
-        .accepts("1 2\n"));
+        assert!(
+            DeterministicExpectedOutput::Exact {
+                text: "1 2\n".into()
+            }
+            .accepts("1 2\n")
+        );
 
-        assert!(!DeterministicExpectedOutput::Exact {
-            text: "1  2\n".into()
-        }
-        .accepts("1 2\n"));
+        assert!(
+            !DeterministicExpectedOutput::Exact {
+                text: "1  2\n".into()
+            }
+            .accepts("1 2\n")
+        );
 
-        assert!(!DeterministicExpectedOutput::Exact {
-            text: "1 2\n".into()
-        }
-        .accepts("1\n2\n"));
+        assert!(
+            !DeterministicExpectedOutput::Exact {
+                text: "1 2\n".into()
+            }
+            .accepts("1\n2\n")
+        );
 
         assert!(DeterministicExpectedOutput::SplitWhitespace { text: "".into() }.accepts(""));
 
@@ -808,47 +814,61 @@ extend: []
 
         assert!(DeterministicExpectedOutput::SplitWhitespace { text: "".into() }.accepts("\n"));
 
-        assert!(DeterministicExpectedOutput::SplitWhitespace {
-            text: "1 2\n".into()
-        }
-        .accepts("1 2\n"));
+        assert!(
+            DeterministicExpectedOutput::SplitWhitespace {
+                text: "1 2\n".into()
+            }
+            .accepts("1 2\n")
+        );
 
         assert!(
             DeterministicExpectedOutput::SplitWhitespace { text: "1 2".into() }.accepts("1 2\n")
         );
 
-        assert!(DeterministicExpectedOutput::SplitWhitespace {
-            text: " 1    2 \n".into()
-        }
-        .accepts("1 2\n"));
+        assert!(
+            DeterministicExpectedOutput::SplitWhitespace {
+                text: " 1    2 \n".into()
+            }
+            .accepts("1 2\n")
+        );
 
-        assert!(DeterministicExpectedOutput::Lines {
-            text: "1 2\n".into()
-        }
-        .accepts("1 2\n"));
+        assert!(
+            DeterministicExpectedOutput::Lines {
+                text: "1 2\n".into()
+            }
+            .accepts("1 2\n")
+        );
 
-        assert!(!DeterministicExpectedOutput::Lines {
-            text: "1  2\n".into()
-        }
-        .accepts("1 2\n"));
+        assert!(
+            !DeterministicExpectedOutput::Lines {
+                text: "1  2\n".into()
+            }
+            .accepts("1 2\n")
+        );
 
-        assert!(!DeterministicExpectedOutput::Lines {
-            text: "1 2\n".into()
-        }
-        .accepts("1\n2\n"));
+        assert!(
+            !DeterministicExpectedOutput::Lines {
+                text: "1 2\n".into()
+            }
+            .accepts("1\n2\n")
+        );
 
-        assert!(DeterministicExpectedOutput::Float {
-            text: "10000.0\n".into(),
-            relative_error: Some(PositiveFinite(0.01)),
-            absolute_error: None,
-        }
-        .accepts("10001.0\n"));
+        assert!(
+            DeterministicExpectedOutput::Float {
+                text: "10000.0\n".into(),
+                relative_error: Some(PositiveFinite(0.01)),
+                absolute_error: None,
+            }
+            .accepts("10001.0\n")
+        );
 
-        assert!(!DeterministicExpectedOutput::Float {
-            text: "10000.0\n".into(),
-            relative_error: Some(PositiveFinite(0.01)),
-            absolute_error: None,
-        }
-        .accepts("0\n"));
+        assert!(
+            !DeterministicExpectedOutput::Float {
+                text: "10000.0\n".into(),
+                relative_error: Some(PositiveFinite(0.01)),
+                absolute_error: None,
+            }
+            .accepts("0\n")
+        );
     }
 }
