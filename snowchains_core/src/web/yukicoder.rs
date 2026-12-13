@@ -677,20 +677,6 @@ mod api {
             }
         }
 
-        /// > Get all problems
-        ///
-        /// > 公開されているテスト以外のすべての問題を取得します
-        fn get_all_problems(&mut self) -> anyhow::Result<Vec<Problem>> {
-            let url = BASE_URL.join("problems").unwrap();
-
-            self.get(url)
-                .colorize_status_code(&[200], (), ..)
-                .send()?
-                .ensure_status(&[200])?
-                .json()
-                .map_err(Into::into)
-        }
-
         /// > Get available language
         ///
         /// > 利用できる言語を取得します。何度も呼び出すような想定ではありません
@@ -768,30 +754,6 @@ mod api {
     }
 
     impl<S: SessionMut> SessionMutExt for S {}
-
-    pub(super) trait ReqwestAsyncClientExt {
-        /// > Get TestCaseFile by ProblemId
-        fn get_test_case_file_by_problem_id(
-            &self,
-            token: &str,
-            problem_id: u64,
-            which: Which,
-            file_name: &str,
-        ) -> Result<reqwest::RequestBuilder, url::ParseError>;
-    }
-
-    impl ReqwestAsyncClientExt for reqwest::Client {
-        fn get_test_case_file_by_problem_id(
-            &self,
-            token: &str,
-            problem_id: u64,
-            which: Which,
-            file_name: &str,
-        ) -> Result<reqwest::RequestBuilder, url::ParseError> {
-            let url = BASE_URL.join(&format!("problems/{}/{}/{}", problem_id, which, file_name))?;
-            Ok(self.get(url).bearer_auth(token))
-        }
-    }
 
     #[derive(Debug, Deserialize)]
     #[serde(rename_all = "PascalCase")]

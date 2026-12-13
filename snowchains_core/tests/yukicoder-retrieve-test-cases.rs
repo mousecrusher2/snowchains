@@ -60,6 +60,7 @@ fn test(target: Target) -> anyhow::Result<()> {
         }
     }
 
+    #[expect(dead_code)] // read only through `Debug` (snapshots)
     #[derive(Debug)]
     enum Message {
         PrintAnsi(String),

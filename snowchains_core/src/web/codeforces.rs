@@ -308,7 +308,7 @@ impl<S: Shell> Exec<Submit<Self, S>> for Codeforces<'_> {
                 sess.api_contest_status(&api_key, &api_secret, contest_id, &handle, 1, Some(1))?;
 
             let submission = submissions
-                .get(0)
+                .first()
                 .with_context(|| "Recieved no submission")?;
 
             let submission_url = url!("/contest/{}/submission/{}", contest_id, submission.id);
@@ -635,13 +635,6 @@ impl Html {
             }
         }
     }
-
-    fn extract_meta_x_csrf_token(&self) -> anyhow::Result<String> {
-        self.select(static_selector!("meta[name=\"X-Csrf-Token\"]"))
-            .next()
-            .and_then(|r| r.value().attr("content").map(ToOwned::to_owned))
-            .with_context(|| "Could not extract the `X-Csrf-Token`")
-    }
 }
 
 /// <https://codeforces.com/apiHelp>
@@ -656,14 +649,6 @@ mod api {
     use sha2::{Digest as _, Sha512};
     use std::time::SystemTime;
     use url::Url;
-
-    /// "Represents a Codeforces user."
-    ///
-    /// <https://codeforces.com/apiHelp/objects#User>
-    #[derive(Debug, Deserialize)]
-    pub(super) struct User {
-        // __rest: (),
-    }
 
     /// > Represents a contest on Codeforces.
     ///
@@ -721,32 +706,6 @@ mod api {
         ///// "Enum: FAILED, OK, PARTIAL, COMPILATION_ERROR, RUNTIME_ERROR, WRONG_ANSWER, PRESENTATION_ERROR, TIME_LIMIT_EXCEEDED, MEMORY_LIMIT_EXCEEDED, IDLENESS_LIMIT_EXCEEDED, SECURITY_VIOLATED, CRASHED, INPUT_PREPARATION_CRASHED, CHALLENGED, SKIPPED, TESTING, REJECTED. Can be absent."
         //pub(super) verdict: Option<SubmissionVerdict>,
         // __rest: (),
-    }
-
-    /// "Enum: FAILED, OK, PARTIAL, COMPILATION_ERROR, RUNTIME_ERROR, WRONG_ANSWER, PRESENTATION_ERROR, TIME_LIMIT_EXCEEDED, MEMORY_LIMIT_EXCEEDED, IDLENESS_LIMIT_EXCEEDED, SECURITY_VIOLATED, CRASHED, INPUT_PREPARATION_CRASHED, CHALLENGED, SKIPPED, TESTING, REJECTED. Can be absent."
-    ///
-    /// <https://codeforces.com/apiHelp/objects#Submission>
-    #[derive(Debug, PartialEq, strum::Display, Deserialize)]
-    #[strum(serialize_all = "shouty_snake_case")]
-    #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-    pub(super) enum SubmissionVerdict {
-        Failed,
-        Ok,
-        Partial,
-        CompilationError,
-        RuntimeError,
-        WrongAnswer,
-        PresentationError,
-        TimeLimitExceeded,
-        MemoryLimitExceeded,
-        IdlenessLimitExceeded,
-        SecurityViolated,
-        Crashed,
-        InputPreparationCrashed,
-        Challenged,
-        Skipped,
-        Testing,
-        Rejected,
     }
 
     #[derive(Debug, Deserialize)]

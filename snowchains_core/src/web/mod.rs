@@ -91,7 +91,6 @@ use indexmap::IndexMap;
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 use itertools::Itertools as _;
 use prettytable::{
-    cell,
     format::{FormatBuilder, LinePosition, LineSeparator},
     row, Table,
 };
@@ -410,6 +409,7 @@ pub enum ProblemInContest {
 
 pub struct CookieStorage {
     pub cookie_store: CookieStore,
+    #[expect(clippy::type_complexity)]
     pub on_update: Box<dyn Fn(&CookieStore) -> anyhow::Result<()>>,
 }
 
@@ -418,7 +418,7 @@ impl CookieStorage {
         let path = path.as_ref();
 
         let cookie_store = if path.exists() {
-            File::open(&path)
+            File::open(path)
                 .map_err(anyhow::Error::from)
                 .and_then(|h| {
                     CookieStore::load_json(BufReader::new(h)).map_err(|e| anyhow!("{}", e))
@@ -473,7 +473,7 @@ impl CookieStorage {
                         }
                     }
 
-                    let new_file = File::create(&path)
+                    let new_file = File::create(path)
                         .with_context(|| format!("Could not open `{}`", path.display()))?;
 
                     new_file
@@ -822,8 +822,8 @@ impl<S: Shell> SessionRequestBuilder<'_, S> {
         }) = &mut sess.cookie_storage
         {
             for set_cookie in res.headers().get_all(header::SET_COOKIE) {
-                let set_cookie = str::from_utf8(set_cookie.as_bytes())
-                    .map_err(|e| anyhow!("{}: {}", e, &url))?;
+                let set_cookie =
+                    str::from_utf8(set_cookie.as_bytes()).map_err(|e| anyhow!("{}: {}", e, url))?;
                 let cookie = cookie_store::Cookie::parse(set_cookie, &url)?.into_owned();
                 cookie_store.insert(cookie, &url)?;
             }
@@ -972,7 +972,6 @@ where
 }
 
 // https://github.com/rust-lang/rust-clippy/issues/5991
-#[allow(clippy::needless_collect)]
 fn download_with_progress(
     draw_target: ProgressDrawTarget,
     dl_targets: Vec<(String, reqwest::RequestBuilder)>,

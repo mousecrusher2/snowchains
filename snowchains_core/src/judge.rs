@@ -530,7 +530,7 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
                             select! {
                                 __output = $future => __output,
                                 err_msg = ctrl_c_rx.recv().fuse() => {
-                                    let _ = child.kill();
+                                    let _ = child.kill().await;
                                     bail!("{}", err_msg?);
                                 },
                             }
@@ -553,7 +553,7 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
                                 expected,
                             };
                             tokio::task::block_in_place(|| {
-                                pb_clone.set_style(progress_style(&format!(
+                                pb_clone.set_style(progress_style(format!(
                                     "{{prefix}}{{msg:{}}}",
                                     verdict.summary_style(),
                                 )));
@@ -626,7 +626,7 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
                 match &result {
                     Ok(verdict) => {
                         tokio::task::block_in_place(|| {
-                            pb.set_style(progress_style(&format!(
+                            pb.set_style(progress_style(format!(
                                 "{{prefix}}{{msg:{}}}",
                                 verdict.summary_style(),
                             )));
@@ -713,7 +713,7 @@ async fn check(
                 stdout,
                 stderr,
             } = tokio::process::Command::new(program)
-                .args(&args)
+                .args(args)
                 .envs(env_vars)
                 .current_dir(cwd)
                 .stdin(Stdio::null())

@@ -6,23 +6,14 @@ use snowchains_core::{
 use std::{
     fmt,
     io::{self, Write as _},
-    str,
 };
 use structopt::StructOpt;
-use strum::{EnumString, EnumVariantNames};
 use termcolor::{BufferedStandardStream, Color, WriteColor as _};
 
 #[derive(StructOpt, Debug)]
 struct Opt {
     #[structopt(short, long, value_name("HUMANTIME"))]
     timeout: Option<humantime::Duration>,
-}
-
-#[derive(EnumString, EnumVariantNames, Debug, Clone, Copy)]
-#[strum(serialize_all = "kebab-case")]
-enum CredentialsVia {
-    Prompt,
-    Env,
 }
 
 fn main() -> anyhow::Result<()> {

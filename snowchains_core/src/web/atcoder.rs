@@ -289,7 +289,7 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder<'_> {
             fn has_folder(&self, name: &str) -> bool {
                 self.0
                     .iter()
-                    .any(|e| matches!(e, Either::Right(s) if s.split('/').last().unwrap() == name))
+                    .any(|e| matches!(e, Either::Right(s) if s.rsplit('/').next().unwrap() == name))
             }
 
             fn files(&self) -> Vec<String> {
@@ -310,7 +310,7 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder<'_> {
                 self.0
                     .iter()
                     .flat_map(|e| e.as_ref().right().map(Deref::deref))
-                    .map(|p| p.split('/').last().unwrap())
+                    .map(|p| p.rsplit('/').next().unwrap())
                     .collect()
             }
         }
@@ -451,8 +451,8 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder<'_> {
 
             fn file_stem(path: impl AsRef<str>) -> String {
                 path.as_ref()
-                    .split('/')
-                    .last()
+                    .rsplit('/')
+                    .next()
                     .unwrap()
                     .split('.')
                     .next()
@@ -1700,7 +1700,6 @@ impl Html {
         ) -> Option<Samples> {
             const DEFAULT_MATCH: Match = Match::Lines;
 
-            #[allow(clippy::blocks_in_if_conditions)]
             if task_statement
                 .select(static_selector!("strong"))
                 .flat_map(|r| r.text())
