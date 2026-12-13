@@ -584,8 +584,7 @@ mod tests {
         Additional, BatchTestSuite, DeterministicExpectedOutput, Match, PartialBatchTestCase,
         PositiveFinite, TestSuite,
     };
-    use difference::assert_diff;
-    use pretty_assertions::assert_eq;
+    use pretty_assertions::{assert_eq, assert_str_eq};
     use std::time::Duration;
 
     #[test]
@@ -780,7 +779,7 @@ extend: []
     fn test_serialize_deserialize(yaml: &str, expected: &TestSuite) {
         let actual = serde_yaml::from_str::<TestSuite>(yaml).unwrap();
         assert_eq!(*expected, actual);
-        assert_diff!(yaml, &actual.to_yaml_pretty(), "\n", 0);
+        assert_str_eq!(yaml, actual.to_yaml_pretty());
     }
 
     #[test]
