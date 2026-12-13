@@ -3,7 +3,13 @@ use clap::Parser;
 use indicatif::ProgressDrawTarget;
 use maplit::btreemap;
 use snowchains_core::{judge::CommandExpression, testsuite::TestSuite};
-use std::{env, ffi::OsString, fs, path::PathBuf};
+use std::{
+    env,
+    ffi::OsString,
+    fs,
+    io::{self, IsTerminal as _},
+    path::PathBuf,
+};
 use termcolor::BufferedStandardStream;
 
 #[derive(Parser, Debug)]
@@ -56,7 +62,7 @@ fn main() -> anyhow::Result<()> {
         &test_cases,
     )?;
 
-    let stdout = BufferedStandardStream::stdout(if atty::is(atty::Stream::Stdout) {
+    let stdout = BufferedStandardStream::stdout(if io::stdout().is_terminal() {
         termcolor::ColorChoice::Auto
     } else {
         termcolor::ColorChoice::Never

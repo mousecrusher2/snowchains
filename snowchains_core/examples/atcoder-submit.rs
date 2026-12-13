@@ -8,7 +8,7 @@ use snowchains_core::{
 };
 use std::{
     fmt, fs,
-    io::{self, Write as _},
+    io::{self, IsTerminal as _, Write as _},
     path::{Path, PathBuf},
 };
 use termcolor::{BufferedStandardStream, Color, WriteColor as _};
@@ -78,7 +78,7 @@ struct Shell(BufferedStandardStream);
 impl Shell {
     fn new() -> Self {
         Self(BufferedStandardStream::stderr(
-            if atty::is(atty::Stream::Stderr) {
+            if io::stderr().is_terminal() {
                 termcolor::ColorChoice::Auto
             } else {
                 termcolor::ColorChoice::Never
