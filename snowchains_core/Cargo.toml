@@ -2,7 +2,6 @@
 name = "snowchains_core"
 version = "0.13.3"
 edition = "2018"
-authors = ["Ryo Yamashita <qryxip@gmail.com>"]
 license = "MIT OR Apache-2.0"
 description = "Crate for accessing competitive programming websites and testing your code."
 repository = "https://github.com/qryxip/snowchains"
