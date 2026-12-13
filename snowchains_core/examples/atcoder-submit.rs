@@ -79,6 +79,7 @@ fn main() -> anyhow::Result<()> {
                 if let Some(cookies) = &cookies {
                     let mut content = vec![];
 
+                    #[allow(deprecated)]
                     cookie_store
                         .save_json(&mut content)
                         .map_err(|e| anyhow!("{}", e))?;

@@ -417,6 +417,8 @@ impl CookieStorage {
     pub fn with_jsonl<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
         let path = path.as_ref();
 
+        // Keep the legacy JSON Lines format so that existing cookie files remain loadable.
+        #[allow(deprecated)]
         let cookie_store = if path.exists() {
             File::open(path)
                 .map_err(anyhow::Error::from)
@@ -432,6 +434,7 @@ impl CookieStorage {
 
         let on_update = Box::new(move |cookie_store: &CookieStore| -> _ {
             file.overwrite(|file| {
+                #[allow(deprecated)]
                 cookie_store.save_json(file).map_err(|e| anyhow!("{}", e))?;
                 Ok(())
             })
@@ -675,7 +678,8 @@ trait SessionMut: Sized {
     fn cookie_header(&self, url: &Url) -> String {
         self.cookie_store()
             .into_iter()
-            .flat_map(|c| c.get_request_cookies(url))
+            .flat_map(|c| c.get_request_values(url))
+            .map(|(name, value)| format!("{}={}", name, value))
             .join("; ")
     }
 
