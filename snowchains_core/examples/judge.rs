@@ -36,7 +36,13 @@ fn main() -> anyhow::Result<()> {
     let test_suite =
         fs::read(&file).with_context(|| format!("Could not read `{}`", file.display()))?;
 
-    let test_suite = serde_yaml::from_slice(&test_suite)
+    // read plain `yes`, `017`, `1_000` etc. as strings, as serde_yaml 0.8 did
+    let mut options = serde_saphyr::Options::default();
+    options.strict_booleans = true;
+    options.leading_zero_numbers_as_strings = true;
+    options.allow_numeric_underscores = false;
+
+    let test_suite = serde_saphyr::from_slice_with_options(&test_suite, options)
         .with_context(|| format!("Could not parse the test file at `{}`", file.display()))?;
 
     let test_suite = match test_suite {

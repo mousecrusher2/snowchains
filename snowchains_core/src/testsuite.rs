@@ -31,7 +31,11 @@ impl TestSuite {
                 let mut yaml = "---\n".to_owned();
 
                 yaml += &key_value("type", "Batch").ok()?;
-                yaml += &key_value("timelimit", serde_fn::OptionDuration(suite.timelimit)).ok()?;
+                yaml += &key_value(
+                    "timelimit",
+                    serde_saphyr::NullableTilde(suite.timelimit.map(serde_fn::FriendlyDuration)),
+                )
+                .ok()?;
                 yaml += &key_value("match", &suite.r#match).ok()?;
 
                 yaml += if suite.cases.is_empty() {
@@ -54,8 +58,8 @@ impl TestSuite {
                     }
 
                     if let Some(timelimit) = case.timelimit {
-                        part += &key_value("timelimit", serde_fn::OptionDuration(Some(timelimit)))
-                            .ok()?;
+                        part +=
+                            &key_value("timelimit", serde_fn::FriendlyDuration(timelimit)).ok()?;
                     }
 
                     if let Some(r#match) = &case.r#match {
@@ -77,40 +81,53 @@ impl TestSuite {
                 } else {
                     yaml += "\nextend:\n";
 
-                    for line in serde_yaml::to_string(&suite.extend)
-                        .ok()?
-                        .trim_start_matches("---\n")
-                        .lines()
-                    {
+                    for line in to_yaml(&suite.extend).ok()?.lines() {
                         yaml += "  ";
                         yaml += line;
                         yaml += "\n";
                     }
                 }
 
-                if serde_yaml::from_str::<Self>(&yaml).ok()? != *self {
+                if from_yaml::<Self>(&yaml).ok()? != *self {
                     return None;
                 }
 
                 Some(Ok(yaml))
             })()
-            .unwrap_or_else(|| serde_yaml::to_string(self))
+            .unwrap_or_else(|| to_yaml(self).map(|yaml| format!("---\n{}", yaml)))
         } else {
-            serde_yaml::to_string(self)
+            to_yaml(self).map(|yaml| format!("---\n{}", yaml))
         }
         .unwrap_or_else(|e| panic!("failed to serialize: {}", e));
 
-        fn key_value(key: impl Serialize, value: impl Serialize) -> serde_yaml::Result<String> {
-            let key = serde_yaml::to_value(key)?;
-            let mut acc = serde_yaml::to_string(&hashmap!(key => value))?;
-            debug_assert!(acc.starts_with("---\n") && acc.ends_with('\n'));
-            Ok(acc.split_off(4))
+        fn to_yaml(value: &impl Serialize) -> Result<String, serde_saphyr::SerializeError> {
+            // quoted strings rather than block scalars, as before; `in` and `out` are written by
+            // `key_value_in_literal_style`
+            let mut options = serde_saphyr::SerializerOptions::default();
+            options.prefer_block_scalars = false;
+            serde_saphyr::to_string_with_options(value, options)
+        }
+
+        fn from_yaml<'de, T: Deserialize<'de>>(yaml: &'de str) -> Result<T, serde_saphyr::Error> {
+            // reads back our own output, so the limits against untrusted input are not needed
+            let mut options = serde_saphyr::Options::default();
+            options.budget = None;
+            serde_saphyr::from_str_with_options(yaml, options)
+        }
+
+        fn key_value(
+            key: &str,
+            value: impl Serialize,
+        ) -> Result<String, serde_saphyr::SerializeError> {
+            let acc = to_yaml(&hashmap!(key => value))?;
+            debug_assert!(acc.ends_with('\n'));
+            Ok(acc)
         }
 
         fn key_value_in_literal_style(
-            key: impl Serialize,
+            key: &str,
             value: &str,
-        ) -> serde_yaml::Result<String> {
+        ) -> Result<String, serde_saphyr::SerializeError> {
             (|| -> _ {
                 if !value
                     .chars()
@@ -119,14 +136,7 @@ impl TestSuite {
                     return None;
                 }
 
-                let key = serde_yaml::to_value(&key).ok()?;
-
-                let mut acc = serde_yaml::to_string(&hashmap!(&key => serde_yaml::Value::Null))
-                    .ok()?
-                    .trim_start_matches("---\n")
-                    .trim_end_matches('\n')
-                    .trim_end_matches('~')
-                    .to_owned();
+                let mut acc = format!("{}: ", to_yaml(&key).ok()?.trim_end_matches('\n'));
 
                 acc += if value.ends_with('\n') { "|\n" } else { ">\n" };
 
@@ -136,8 +146,8 @@ impl TestSuite {
                     acc += "\n";
                 }
 
-                if serde_yaml::from_str::<HashMap<serde_yaml::Value, String>>(&acc).ok()?
-                    != hashmap!(key => value.to_owned())
+                if from_yaml::<HashMap<String, String>>(&acc).ok()?
+                    != hashmap!(key.to_owned() => value.to_owned())
                 {
                     return None;
                 }
@@ -538,10 +548,12 @@ mod serde_fn {
     /// `Option<Duration>` in the "friendly" format (e.g. `2s`, `1s 250ms`).
     pub(super) use jiff::fmt::serde::unsigned_duration::friendly::compact::optional as option_duration;
 
+    /// `Duration` in the "friendly" format (e.g. `2s`, `1s 250ms`).
     #[derive(Serialize)]
     #[serde(transparent)]
-    pub(super) struct OptionDuration(
-        #[serde(with = "option_duration")] pub(super) Option<Duration>,
+    pub(super) struct FriendlyDuration(
+        #[serde(with = "jiff::fmt::serde::unsigned_duration::friendly::compact::required")]
+        pub(super) Duration,
     );
 
     pub(super) mod arc_str {
@@ -666,7 +678,7 @@ cases: []
 
 extend:
   - type: Text
-    path: "./a"
+    path: ./a
     in: /in/*.txt
     out: /out/*.txt
 "#,
@@ -789,7 +801,7 @@ extend: []
     }
 
     fn test_serialize_deserialize(yaml: &str, expected: &TestSuite) {
-        let actual = serde_yaml::from_str::<TestSuite>(yaml).unwrap();
+        let actual = serde_saphyr::from_str::<TestSuite>(yaml).unwrap();
         assert_eq!(*expected, actual);
         assert_str_eq!(yaml, actual.to_yaml_pretty());
     }
