@@ -795,7 +795,16 @@ mod api {
 
             url.query_pairs_mut().append_pair("apiSig", &api_sig);
 
-            api(self, url)
+            api(self, url).map_err(|mut err| {
+                // Request and JSON decoding errors can include the signed URL.
+                if let Some(url) = err
+                    .downcast_mut::<reqwest::Error>()
+                    .and_then(reqwest::Error::url_mut)
+                {
+                    url.set_query(None);
+                }
+                err
+            })
         }
     }
 

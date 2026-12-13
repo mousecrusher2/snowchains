@@ -154,7 +154,8 @@ impl snowchains_core::web::Shell for Shell {
         write!(self.0, " ")?;
 
         self.0.set_color(color_spec!(Fg(Color::Cyan)))?;
-        write!(self.0, "{}", req.url())?;
+        // The query can contain the API key and signature.
+        write!(self.0, "{}", &req.url()[..url::Position::AfterPath])?;
         self.0.reset()?;
 
         write!(self.0, " ... ")?;
