@@ -435,9 +435,9 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
     for (i, test_case) in test_cases.iter().enumerate() {
         let pb = mp.add(ProgressBar::new_spinner());
 
-        pb.set_style(progress_style("{prefix}{spinner} {msg:bold}"));
+        pb.set_style(progress_style("{prefix}{spinner} {msg}"));
 
-        pb.set_prefix(&format!(
+        pb.set_prefix(format!(
             "{}/{} ({} ",
             align_right(&(i + 1).to_string(), num_test_cases.to_string().len()),
             num_test_cases,
@@ -448,7 +448,7 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
         ));
 
         pb.set_message("Judging...");
-        pb.enable_steady_tick(50);
+        pb.enable_steady_tick(Duration::from_millis(50));
 
         targets.push((test_case.clone(), pb));
     }
@@ -555,7 +555,7 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
                                     "{{prefix}}{{msg:{}}}",
                                     verdict.summary_style(),
                                 )));
-                                pb_clone.finish_with_message(&verdict.summary());
+                                pb_clone.finish_with_message(verdict.summary());
                             });
                             return Ok(verdict);
                         }
@@ -628,13 +628,13 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
                                 "{{prefix}}{{msg:{}}}",
                                 verdict.summary_style(),
                             )));
-                            pb.finish_with_message(&verdict.summary());
+                            pb.finish_with_message(verdict.summary());
                         });
                     }
                     Err(err) => {
                         tokio::task::block_in_place(|| {
                             pb.set_style(progress_style("{prefix}{msg}"));
-                            pb.finish_with_message(&format!("{:?}", err));
+                            pb.finish_with_message(format!("{:?}", err));
                         });
                     }
                 }
@@ -646,8 +646,8 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
         }
 
         let mut verdicts = vec![None; num_targets];
-        for result in results {
-            let (i, element) = result.await??;
+        for result in futures_util::future::join_all(results).await {
+            let (i, element) = result??;
             verdicts[i] = Some(element);
         }
         let verdicts = verdicts.into_iter().map(Option::unwrap).collect();
@@ -655,14 +655,14 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
         Ok::<_, anyhow::Error>(JudgeOutcome { verdicts })
     });
 
-    mp.join()?;
-
     let outcome = rt.block_on(outcome)??;
     tempdir.close()?;
     return Ok(outcome);
 
     fn progress_style(template: impl AsRef<str>) -> ProgressStyle {
-        ProgressStyle::default_spinner().template(template.as_ref())
+        ProgressStyle::default_spinner()
+            .template(template.as_ref())
+            .unwrap()
     }
 
     fn align_left(s: &str, n: usize) -> String {

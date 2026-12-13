@@ -984,7 +984,7 @@ fn download_with_progress(
         .map(|(name, req)| {
             let pb = mp.add(ProgressBar::new(0));
             pb.set_style(progress_style("{prefix:.bold} Waiting..."));
-            pb.set_prefix(&align_left(&name, name_width));
+            pb.set_prefix(align_left(&name, name_width));
 
             rt.spawn(async move {
                 let res = req.send().await?;
@@ -995,7 +995,7 @@ fn download_with_progress(
                     }
 
                     pb.set_style(progress_style(
-                        "{prefix:.bold} {bytes:9} {bytes_per_sec:11} {elapsed_precise} {bar} \
+                        "{prefix:.bold} {bytes:11} {bytes_per_sec:13} {elapsed_precise} {bar} \
                          {percent}%",
                     ));
                 });
@@ -1013,24 +1013,22 @@ fn download_with_progress(
                     });
                 }
 
-                tokio::task::block_in_place(|| pb.finish_at_current_pos());
+                tokio::task::block_in_place(|| pb.abandon());
 
                 reqwest::Result::Ok(content)
             })
         })
         .collect::<Vec<_>>();
 
-    mp.join()?;
-
-    return handles
+    // wait for every download (= every bar finished), as `MultiProgress::join` did
+    return rt
+        .block_on(futures_util::future::join_all(handles))
         .into_iter()
-        .map(|handle| {
-            String::from_utf8(rt.block_on(handle)??).with_context(|| "Invalid UTF-8 content")
-        })
+        .map(|result| String::from_utf8(result??).with_context(|| "Invalid UTF-8 content"))
         .collect();
 
     fn progress_style(template: &str) -> ProgressStyle {
-        ProgressStyle::default_bar().template(template)
+        ProgressStyle::default_bar().template(template).unwrap()
     }
 
     fn align_left(s: &str, n: usize) -> String {

@@ -983,10 +983,12 @@ fn watch_submissions(
         let pb = mp.add(ProgressBar::new(0));
 
         pb.set_style(
-            ProgressStyle::default_bar().template("{prefix}{msg:3.bold}                         │"),
+            ProgressStyle::default_bar()
+                .template("{prefix}{msg:3.bold}                         │")
+                .unwrap(),
         );
 
-        pb.set_prefix(&format!(
+        pb.set_prefix(format!(
             "│ {} │ {} │ {} │ ",
             summary.submission_time.strftime(DATETIME_DISPLAY_FORMAT),
             align_left(&summary.task.display_name, task_display_max_width),
@@ -1010,7 +1012,7 @@ fn watch_submissions(
             let cookie_header = sess.cookie_header(&"https://atcoder.jp".parse().unwrap());
 
             handles.push(rt.spawn(async move {
-                let finish_pb = || tokio::task::block_in_place(|| pb.finish_at_current_pos());
+                let finish_pb = || tokio::task::block_in_place(|| pb.abandon());
 
                 macro_rules! trap(($result:expr $(,)?) => {
                     match $result {
@@ -1073,17 +1075,21 @@ fn watch_submissions(
                                 let length = caps[2].parse().unwrap();
                                 let verdict = &caps[3];
 
-                                pb.set_style(ProgressStyle::default_bar().template(&format!(
-                                    "{{prefix}}{{msg:3{style}}} {{pos:>3{style}}}/\
-                                     {{len:>3{style}}} {{bar:15{style}}} │",
-                                    style = style(verdict),
-                                )));
+                                pb.set_style(
+                                    ProgressStyle::default_bar()
+                                        .template(&format!(
+                                            "{{prefix}}{{msg:3{style}}} {{pos:>3{style}}}/\
+                                             {{len:>3{style}}} {{bar:15{style}}} │",
+                                            style = style(verdict),
+                                        ))
+                                        .unwrap(),
+                                );
 
-                                pb.set_message(verdict);
+                                pb.set_message(verdict.to_owned());
                                 pb.set_length(length);
                                 pb.set_position(position);
                             } else {
-                                pb.set_message(verdict);
+                                pb.set_message(verdict.to_owned());
                             }
                         });
 
@@ -1119,10 +1125,9 @@ fn watch_submissions(
         }
     }
 
-    mp.join()?;
-
-    for handle in handles {
-        rt.block_on(handle)??;
+    // wait for every watcher (= every bar finished), as `MultiProgress::join` did
+    for result in rt.block_on(futures_util::future::join_all(handles)) {
+        result??;
     }
 
     return Ok(());
@@ -1130,13 +1135,19 @@ fn watch_submissions(
     static JUDGING: Lazy<Regex> = lazy_regex!(r"\A\s*([0-9]{1,3})/([0-9]{1,3})\s*(\S*)\s*\z");
 
     fn finish(pb: &ProgressBar, verdict: &Verdict, exec_time: &str, memory: &str) {
-        pb.set_style(ProgressStyle::default_bar().template(&format!(
-            "{{prefix}}{{msg:3{}}} │ {} │ {} │",
-            verdict.progress_style(),
-            align_right(exec_time, 8),
-            align_right(memory, 10),
-        )));
-        pb.finish_with_message(&verdict.to_string());
+        // `exec_time` and `memory` come from the site and become part of the template
+        let escape = |s: String| s.replace('{', "{{").replace('}', "}}");
+        pb.set_style(
+            ProgressStyle::default_bar()
+                .template(&format!(
+                    "{{prefix}}{{msg:3{}}} │ {} │ {} │",
+                    verdict.progress_style(),
+                    escape(align_right(exec_time, 8)),
+                    escape(align_right(memory, 10)),
+                ))
+                .unwrap(),
+        );
+        pb.finish_with_message(verdict.to_string());
     }
 
     fn style(verdict: &str) -> &'static str {
