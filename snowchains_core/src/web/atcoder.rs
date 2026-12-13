@@ -1533,67 +1533,58 @@ impl Html {
             static IN_EN: Lazy<Regex> = lazy_regex!(r"\ASample Input\s?([0-9]{1,2}).*\z");
             static OUT_EN: Lazy<Regex> = lazy_regex!(r"\ASample Output\s?([0-9]{1,2}).*\z");
 
+            // Each selector is "<headers>, <contents>".
+
             // Current style (Japanese)
-            static P1_HEAD: Lazy<Selector> =
-                lazy_selector!("span.lang > span.lang-ja > div.part > section > h3");
-            static P1_CONTENT: Lazy<Selector> =
-                lazy_selector!("span.lang > span.lang-ja > div.part > section > pre");
+            static P1: Lazy<Selector> = lazy_selector!(
+                "span.lang > span.lang-ja > div.part > section > h3, \
+                 span.lang > span.lang-ja > div.part > section > pre"
+            );
             // Current style (English)
-            static P2_HEAD: Lazy<Selector> =
-                lazy_selector!("span.lang > span.lang-en > div.part > section > h3");
-            static P2_CONTENT: Lazy<Selector> =
-                lazy_selector!("span.lang>span.lang-en>div.part>section>pre");
+            static P2: Lazy<Selector> = lazy_selector!(
+                "span.lang > span.lang-en > div.part > section > h3, \
+                 span.lang>span.lang-en>div.part>section>pre"
+            );
             // ARC019..ARC057 \ {ARC019/C, ARC046/D, ARC050, ARC052/{A, C}, ARC053, ARC055},
             // ABC007..ABC040 \ {ABC036}, ATC001, ATC002
-            static P3_HEAD: Lazy<Selector> = lazy_selector!("div.part > section > h3");
-            static P3_CONTENT: Lazy<Selector> = lazy_selector!("div.part > section > pre");
+            static P3: Lazy<Selector> =
+                lazy_selector!("div.part > section > h3, div.part > section > pre");
             // ARC002..ARC018, ARC019/C, ABC001..ABC006
-            static P4_HEAD: Lazy<Selector> = lazy_selector!("div.part > h3,pre");
-            static P4_CONTENT: Lazy<Selector> = lazy_selector!("div.part > section > pre");
+            static P4: Lazy<Selector> =
+                lazy_selector!("div.part > h3,pre, div.part > section > pre");
             // ARC001, dwacon2018-final/{A, B}
-            static P5_HEAD: Lazy<Selector> = lazy_selector!("h3,pre");
-            static P5_CONTENT: Lazy<Selector> = lazy_selector!("section > pre");
+            static P5: Lazy<Selector> = lazy_selector!("h3,pre, section > pre");
             // ARC046/D, ARC050, ARC052/{A, C}, ARC053, ARC055, ABC036, ABC041
-            static P6_HEAD: Lazy<Selector> = lazy_selector!("section > h3");
-            static P6_CONTENT: Lazy<Selector> = lazy_selector!("section > pre");
+            static P6: Lazy<Selector> = lazy_selector!("section > h3, section > pre");
             // ABC034
-            static P7_HEAD: Lazy<Selector> =
-                lazy_selector!("span.lang > span.lang-ja > section > h3");
-            static P7_CONTENT: Lazy<Selector> =
-                lazy_selector!("span.lang > span.lang-ja > section > pre");
+            static P7: Lazy<Selector> = lazy_selector!(
+                "span.lang > span.lang-ja > section > h3, \
+                 span.lang > span.lang-ja > section > pre"
+            );
             // practice contest (Japanese)
-            static P8_HEAD: Lazy<Selector> =
-                lazy_selector!("span.lang > span.lang-ja > div.part > h3");
-            static P8_CONTENT: Lazy<Selector> =
-                lazy_selector!("span.lang > span.lang-ja > div.part > section > pre");
+            static P8: Lazy<Selector> = lazy_selector!(
+                "span.lang > span.lang-ja > div.part > h3, \
+                 span.lang > span.lang-ja > div.part > section > pre"
+            );
 
-            let try_extract_samples =
-                |selector_for_header, selector_for_content, re_input, re_output| {
-                    try_extract_samples(
-                        task_statement,
-                        is_abc,
-                        selector_for_header,
-                        selector_for_content,
-                        re_input,
-                        re_output,
-                    )
-                };
+            let try_extract_samples = |selector, re_input, re_output| {
+                try_extract_samples(task_statement, is_abc, selector, re_input, re_output)
+            };
 
-            try_extract_samples(&P1_HEAD, &P1_CONTENT, &IN_JA, &OUT_JA)
-                .or_else(|| try_extract_samples(&P2_HEAD, &P2_CONTENT, &IN_EN, &OUT_EN))
-                .or_else(|| try_extract_samples(&P3_HEAD, &P3_CONTENT, &IN_JA, &OUT_JA))
-                .or_else(|| try_extract_samples(&P4_HEAD, &P4_CONTENT, &IN_JA, &OUT_JA))
-                .or_else(|| try_extract_samples(&P5_HEAD, &P5_CONTENT, &IN_JA, &OUT_JA))
-                .or_else(|| try_extract_samples(&P6_HEAD, &P6_CONTENT, &IN_JA, &OUT_JA))
-                .or_else(|| try_extract_samples(&P7_HEAD, &P7_CONTENT, &IN_JA, &OUT_JA))
-                .or_else(|| try_extract_samples(&P8_HEAD, &P8_CONTENT, &IN_JA, &OUT_JA))
+            try_extract_samples(&P1, &IN_JA, &OUT_JA)
+                .or_else(|| try_extract_samples(&P2, &IN_EN, &OUT_EN))
+                .or_else(|| try_extract_samples(&P3, &IN_JA, &OUT_JA))
+                .or_else(|| try_extract_samples(&P4, &IN_JA, &OUT_JA))
+                .or_else(|| try_extract_samples(&P5, &IN_JA, &OUT_JA))
+                .or_else(|| try_extract_samples(&P6, &IN_JA, &OUT_JA))
+                .or_else(|| try_extract_samples(&P7, &IN_JA, &OUT_JA))
+                .or_else(|| try_extract_samples(&P8, &IN_JA, &OUT_JA))
         }
 
         fn try_extract_samples(
             task_statement: ElementRef<'_>,
             is_abc: bool,
-            selector_for_header: &'static Selector,
-            selector_for_content: &'static Selector,
+            selector: &'static Selector,
             re_input: &'static Regex,
             re_output: &'static Regex,
         ) -> Option<Samples> {
@@ -1648,8 +1639,7 @@ impl Html {
             let mut inputs = BTreeMap::<usize, _>::new();
             let mut outputs = BTreeMap::<usize, _>::new();
             let mut next = None;
-            let selector = or(selector_for_header, selector_for_content);
-            for elem_ref in task_statement.select(&selector) {
+            for elem_ref in task_statement.select(selector) {
                 if elem_ref.value().name() == "h3" {
                     let text = elem_ref.collect_text();
                     if let Some(caps) = re_input.captures(&text) {
@@ -1697,12 +1687,6 @@ impl Html {
             }
 
             Some(Samples::Batch(matching, samples))
-        }
-
-        fn or(selector1: &Selector, selector2: &Selector) -> Selector {
-            let mut ret = selector1.clone();
-            ret.selectors.extend(selector2.selectors.clone());
-            ret
         }
 
         fn parse_floating_error(s: &str) -> Option<PositiveFinite<f64>> {
