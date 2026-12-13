@@ -12,8 +12,8 @@ use termcolor::{BufferedStandardStream, Color, WriteColor as _};
 
 #[derive(Parser, Debug)]
 struct Opt {
-    #[arg(short, long, value_name = "HUMANTIME")]
-    timeout: Option<humantime::Duration>,
+    #[arg(short, long, value_name = "DURATION")]
+    timeout: Option<jiff::SignedDuration>,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -23,7 +23,7 @@ fn main() -> anyhow::Result<()> {
         target: (),
         credentials: (),
         cookie_storage: (),
-        timeout: timeout.map(Into::into),
+        timeout: timeout.map(TryInto::try_into).transpose()?,
         shell: Shell::new(),
     })?;
 

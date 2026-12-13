@@ -20,8 +20,8 @@ struct Opt {
     #[arg(long)]
     full: bool,
 
-    #[arg(short, long, value_name = "HUMANTIME")]
-    timeout: Option<humantime::Duration>,
+    #[arg(short, long, value_name = "DURATION")]
+    timeout: Option<jiff::SignedDuration>,
 
     /// How to read the Dropbox access token for `--full`
     #[arg(long, value_name = "VIA", default_value = "prompt")]
@@ -74,7 +74,7 @@ fn main() -> anyhow::Result<()> {
             None
         },
         cookie_storage: cookie_storage(cookies.as_deref())?,
-        timeout: timeout.map(Into::into),
+        timeout: timeout.map(TryInto::try_into).transpose()?,
         shell: Shell::new(),
     })?;
 

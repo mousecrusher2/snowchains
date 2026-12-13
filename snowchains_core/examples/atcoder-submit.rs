@@ -18,8 +18,8 @@ struct Opt {
     #[arg(long)]
     no_watch: bool,
 
-    #[arg(short, long, value_name = "HUMANTIME")]
-    timeout: Option<humantime::Duration>,
+    #[arg(short, long, value_name = "DURATION")]
+    timeout: Option<jiff::SignedDuration>,
 
     /// Path to a JSON Lines file containing the cookies of a logged-in session
     #[arg(long, value_name = "PATH")]
@@ -53,7 +53,7 @@ fn main() -> anyhow::Result<()> {
             .with_context(|| format!("Failed to read {}", file.display()))?,
         watch_submission: !no_watch,
         cookie_storage: cookie_storage(cookies.as_deref())?,
-        timeout: timeout.map(Into::into),
+        timeout: timeout.map(TryInto::try_into).transpose()?,
         shell: Shell::new(),
     })?;
 

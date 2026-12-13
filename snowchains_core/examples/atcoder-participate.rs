@@ -14,8 +14,8 @@ use termcolor::{BufferedStandardStream, Color, WriteColor as _};
 
 #[derive(Parser, Debug)]
 struct Opt {
-    #[arg(short, long, value_name = "HUMANTIME")]
-    timeout: Option<humantime::Duration>,
+    #[arg(short, long, value_name = "DURATION")]
+    timeout: Option<jiff::SignedDuration>,
 
     /// Path to a JSON Lines file containing the cookies of a logged-in session
     #[arg(long, value_name = "PATH")]
@@ -35,7 +35,7 @@ fn main() -> anyhow::Result<()> {
         target: AtcoderParticipateTarget { contest },
         credentials: (),
         cookie_storage: cookie_storage(cookies.as_deref())?,
-        timeout: timeout.map(Into::into),
+        timeout: timeout.map(TryInto::try_into).transpose()?,
         shell: Shell::new(),
     })?;
 

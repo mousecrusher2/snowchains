@@ -1,6 +1,5 @@
 use anyhow::{Context as _, bail, ensure};
 use camino::Utf8PathBuf;
-use humantime_serde::Serde;
 use ignore::{WalkBuilder, overrides::OverrideBuilder};
 use itertools::{EitherOrBoth, Itertools as _};
 use maplit::hashmap;
@@ -32,7 +31,7 @@ impl TestSuite {
                 let mut yaml = "---\n".to_owned();
 
                 yaml += &key_value("type", "Batch").ok()?;
-                yaml += &key_value("timelimit", Serde::from(suite.timelimit)).ok()?;
+                yaml += &key_value("timelimit", serde_fn::OptionDuration(suite.timelimit)).ok()?;
                 yaml += &key_value("match", &suite.r#match).ok()?;
 
                 yaml += if suite.cases.is_empty() {
@@ -55,7 +54,8 @@ impl TestSuite {
                     }
 
                     if let Some(timelimit) = case.timelimit {
-                        part += &key_value("timelimit", Serde::from(timelimit)).ok()?;
+                        part += &key_value("timelimit", serde_fn::OptionDuration(Some(timelimit)))
+                            .ok()?;
                     }
 
                     if let Some(r#match) = &case.r#match {
@@ -151,7 +151,7 @@ impl TestSuite {
 
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
 pub struct BatchTestSuite {
-    #[serde(default, with = "humantime_serde")]
+    #[serde(default, with = "serde_fn::option_duration")]
     pub timelimit: Option<Duration>,
     pub r#match: Match,
     #[serde(default)]
@@ -206,7 +206,7 @@ pub struct PartialBatchTestCase {
     pub r#in: Arc<str>,
     #[serde(default, with = "serde_fn::option_arc_str")]
     pub out: Option<Arc<str>>,
-    #[serde(default, with = "humantime_serde")]
+    #[serde(default, with = "serde_fn::option_duration")]
     pub timelimit: Option<Duration>,
     pub r#match: Option<Match>,
 }
@@ -220,7 +220,7 @@ pub enum Additional {
         out: String,
         #[serde(
             default,
-            with = "humantime_serde",
+            with = "serde_fn::option_duration",
             skip_serializing_if = "Option::is_none"
         )]
         timelimit: Option<Duration>,
@@ -343,7 +343,7 @@ pub enum CheckerShell {
 
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
 pub struct InteractiveTestSuite {
-    #[serde(default, with = "humantime_serde")]
+    #[serde(default, with = "serde_fn::option_duration")]
     pub timelimit: Option<Duration>,
 }
 
@@ -532,6 +532,18 @@ impl<'de> Deserialize<'de> for PositiveFinite<f64> {
 }
 
 mod serde_fn {
+    use serde::Serialize;
+    use std::time::Duration;
+
+    /// `Option<Duration>` in the "friendly" format (e.g. `2s`, `1s 250ms`).
+    pub(super) use jiff::fmt::serde::unsigned_duration::friendly::compact::optional as option_duration;
+
+    #[derive(Serialize)]
+    #[serde(transparent)]
+    pub(super) struct OptionDuration(
+        #[serde(with = "option_duration")] pub(super) Option<Duration>,
+    );
+
     pub(super) mod arc_str {
         use serde::{Deserialize, Deserializer, Serializer};
         use std::sync::Arc;
