@@ -14,12 +14,12 @@ use crate::{
     },
 };
 use anyhow::{Context as _, anyhow, bail};
-use chrono::{DateTime, FixedOffset, Local, Utc};
 use easy_ext::ext;
 use either::Either;
 use indexmap::{IndexMap, indexmap};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use itertools::Itertools as _;
+use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use maplit::{btreemap, hashmap, hashset};
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -916,7 +916,7 @@ fn print_submissions(mut wtr: impl WriteColor, summaries: &[SubmissionSummary]) 
         write!(
             wtr,
             "│ {} │ {} │ {} │ ",
-            summary.submission_time,
+            summary.submission_time.strftime(DATETIME_DISPLAY_FORMAT),
             align_left(&summary.task.display_name, task_display_max_width),
             align_left(&summary.language, lang_max_width),
         )?;
@@ -988,7 +988,7 @@ fn watch_submissions(
 
         pb.set_prefix(&format!(
             "│ {} │ {} │ {} │ ",
-            summary.submission_time,
+            summary.submission_time.strftime(DATETIME_DISPLAY_FORMAT),
             align_left(&summary.task.display_name, task_display_max_width),
             align_left(&summary.language, lang_max_width),
         ));
@@ -1172,15 +1172,18 @@ fn align_right(s: &str, n: usize) -> String {
 enum ContestStatus {
     Finished,
     Active,
-    NotBegun(CaseConverted<LowerCase>, DateTime<Local>),
+    NotBegun(CaseConverted<LowerCase>, ZonedDateTime),
 }
 
 impl ContestStatus {
-    fn now(dur: (DateTime<Utc>, DateTime<Utc>), contest_id: &CaseConverted<LowerCase>) -> Self {
+    fn now(dur: (Timestamp, Timestamp), contest_id: &CaseConverted<LowerCase>) -> Self {
         let (start, end) = dur;
-        let now = Utc::now();
+        let now = Timestamp::now();
         if now < start {
-            ContestStatus::NotBegun(contest_id.to_owned(), start.with_timezone(&Local))
+            ContestStatus::NotBegun(
+                contest_id.to_owned(),
+                start.to_zoned_datetime(TimeZone::system()),
+            )
         } else if now > end {
             ContestStatus::Finished
         } else {
@@ -1194,15 +1197,24 @@ impl ContestStatus {
 
     fn raise_if_not_begun(&self) -> anyhow::Result<()> {
         if let ContestStatus::NotBegun(contest, time) = self {
-            bail!("`{}` will begin at {}", contest, time)
+            bail!(
+                "`{}` will begin at {}",
+                contest,
+                time.strftime(DATETIME_DISPLAY_FORMAT),
+            )
         }
         Ok(())
     }
 }
 
+/// e.g. `2020-04-12 21:00:00 +09:00`
+static DATETIME_DISPLAY_FORMAT: &str = "%F %T %:z";
+
 #[derive(Debug, Serialize)]
 struct SubmissionSummary {
-    submission_time: DateTime<FixedOffset>,
+    /// Serialized in RFC 3339 with the offset AtCoder gave, e.g. `2020-04-12T21:00:00+09:00`.
+    #[serde(serialize_with = "serialize_rfc3339")]
+    submission_time: ZonedDateTime,
     task: SubmissionSummaryTask,
     user: SubmissionSummaryUser,
     language: String,
@@ -1221,6 +1233,13 @@ impl SubmissionSummary {
             .and_then(Iterator::last)
             .unwrap_or("")
     }
+}
+
+fn serialize_rfc3339<S>(time: &ZonedDateTime, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    serializer.collect_str(&time.timestamp().display_with_offset(time.offset()))
 }
 
 #[derive(Debug, Serialize)]
@@ -1365,15 +1384,15 @@ impl Html {
         .with_context(|| "Could not find the CSRF token")
     }
 
-    fn extract_contest_duration(&self) -> anyhow::Result<(DateTime<Utc>, DateTime<Utc>)> {
+    fn extract_contest_duration(&self) -> anyhow::Result<(Timestamp, Timestamp)> {
         (|| -> _ {
             static FORMAT: &str = "%F %T%z";
             let mut it = self.select(static_selector!("time"));
             let t1 = it.next()?.text().next()?;
             let t2 = it.next()?.text().next()?;
-            let t1 = DateTime::parse_from_str(t1, FORMAT).ok()?;
-            let t2 = DateTime::parse_from_str(t2, FORMAT).ok()?;
-            Some((t1.with_timezone(&Utc), t2.with_timezone(&Utc)))
+            let t1 = Timestamp::strptime(FORMAT, t1).ok()?;
+            let t2 = Timestamp::strptime(FORMAT, t2).ok()?;
+            Some((t1, t2))
         })()
         .with_context(|| "Could not find the contest duration")
     }
@@ -1774,7 +1793,7 @@ impl Html {
                         .text()
                         .next()?;
 
-                    DateTime::parse_from_str(submission_time, DATETIME).ok()?
+                    ZonedDateTime::strptime(DATETIME, submission_time).ok()?
                 };
 
                 let task = {
