@@ -1,4 +1,5 @@
 use anyhow::Context as _;
+use clap::Parser;
 use cookie_store::CookieStore;
 use indicatif::ProgressDrawTarget;
 use snowchains_core::{
@@ -10,19 +11,18 @@ use std::{
     io::{self, Write as _},
     path::{Path, PathBuf},
 };
-use structopt::StructOpt;
 use termcolor::{BufferedStandardStream, Color, WriteColor as _};
 
-#[derive(StructOpt, Debug)]
+#[derive(Parser, Debug)]
 struct Opt {
-    #[structopt(long)]
+    #[arg(long)]
     no_watch: bool,
 
-    #[structopt(short, long, value_name("HUMANTIME"))]
+    #[arg(short, long, value_name = "HUMANTIME")]
     timeout: Option<humantime::Duration>,
 
     /// Path to a JSON Lines file containing the cookies of a logged-in session
-    #[structopt(long, value_name("PATH"))]
+    #[arg(long, value_name = "PATH")]
     cookies: Option<PathBuf>,
 
     contest: String,
@@ -43,7 +43,7 @@ fn main() -> anyhow::Result<()> {
         problem,
         language_id,
         file,
-    } = Opt::from_args();
+    } = Opt::parse();
 
     let outcome = Atcoder::exec(Submit {
         target: ProblemInContest::Index { contest, problem },

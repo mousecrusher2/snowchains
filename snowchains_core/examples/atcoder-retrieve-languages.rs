@@ -1,3 +1,4 @@
+use clap::Parser;
 use cookie_store::CookieStore;
 use indicatif::ProgressDrawTarget;
 use snowchains_core::{
@@ -11,22 +12,21 @@ use std::{
     io::{self, Write as _},
     path::{Path, PathBuf},
 };
-use structopt::StructOpt;
 use termcolor::{BufferedStandardStream, Color, WriteColor as _};
 
-#[derive(StructOpt, Debug)]
+#[derive(Parser, Debug)]
 struct Opt {
-    #[structopt(short, long, value_name("HUMANTIME"))]
+    #[arg(short, long, value_name = "HUMANTIME")]
     timeout: Option<humantime::Duration>,
 
     /// Path to a JSON Lines file containing the cookies of a logged-in session
-    #[structopt(long, value_name("PATH"))]
+    #[arg(long, value_name = "PATH")]
     cookies: Option<PathBuf>,
 
-    #[structopt(short, long, requires("problem"))]
+    #[arg(short, long, requires = "problem")]
     contest: Option<String>,
 
-    #[structopt(short, long, requires("contest"))]
+    #[arg(short, long, requires = "contest")]
     problem: Option<String>,
 }
 
@@ -36,7 +36,7 @@ fn main() -> anyhow::Result<()> {
         cookies,
         contest,
         problem,
-    } = Opt::from_args();
+    } = Opt::parse();
 
     let outcome = Atcoder::exec(RetrieveLanguages {
         target: AtcoderRetrieveLanguagesTarget {

@@ -1,3 +1,4 @@
+use clap::Parser;
 use indicatif::ProgressDrawTarget;
 use snowchains_core::{
     color_spec,
@@ -7,17 +8,16 @@ use std::{
     fmt,
     io::{self, Write as _},
 };
-use structopt::StructOpt;
 use termcolor::{BufferedStandardStream, Color, WriteColor as _};
 
-#[derive(StructOpt, Debug)]
+#[derive(Parser, Debug)]
 struct Opt {
-    #[structopt(short, long, value_name("HUMANTIME"))]
+    #[arg(short, long, value_name = "HUMANTIME")]
     timeout: Option<humantime::Duration>,
 }
 
 fn main() -> anyhow::Result<()> {
-    let Opt { timeout } = Opt::from_args();
+    let Opt { timeout } = Opt::parse();
 
     let outcome = Yukicoder::exec(RetrieveLanguages {
         target: (),

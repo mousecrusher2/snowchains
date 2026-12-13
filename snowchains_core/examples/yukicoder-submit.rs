@@ -1,4 +1,5 @@
 use anyhow::Context as _;
+use clap::{Parser, ValueEnum};
 use indicatif::ProgressDrawTarget;
 use snowchains_core::{
     color_spec,
@@ -8,26 +9,18 @@ use std::{
     env, fmt, fs,
     io::{self, Write as _},
     path::PathBuf,
-    str,
 };
-use structopt::StructOpt;
-use strum::{EnumString, EnumVariantNames, VariantNames as _};
 use termcolor::{BufferedStandardStream, Color, WriteColor as _};
 
-#[derive(StructOpt, Debug)]
+#[derive(Parser, Debug)]
 struct Opt {
-    #[structopt(short, long, value_name("HUMANTIME"))]
+    #[arg(short, long, value_name = "HUMANTIME")]
     timeout: Option<humantime::Duration>,
 
-    #[structopt(
-        long,
-        value_name("VIA"),
-        default_value("prompt"),
-        possible_values(CredentialsVia::VARIANTS)
-    )]
+    #[arg(long, value_name = "VIA", default_value = "prompt")]
     credentials: CredentialsVia,
 
-    #[structopt(long, value_name("CONTEST_ID"))]
+    #[arg(long, value_name = "CONTEST_ID")]
     contest: Option<u64>,
 
     problem_no_or_index: String,
@@ -37,8 +30,7 @@ struct Opt {
     file: PathBuf,
 }
 
-#[derive(EnumString, EnumVariantNames, Debug, Clone, Copy)]
-#[strum(serialize_all = "kebab-case")]
+#[derive(ValueEnum, Debug, Clone, Copy)]
 enum CredentialsVia {
     Prompt,
     Env,
@@ -52,7 +44,7 @@ fn main() -> anyhow::Result<()> {
         problem_no_or_index,
         language_id,
         file,
-    } = Opt::from_args();
+    } = Opt::parse();
 
     let api_key = match credentials {
         CredentialsVia::Prompt => rpassword::read_password_from_tty(Some("yukicoder API Key: "))?,

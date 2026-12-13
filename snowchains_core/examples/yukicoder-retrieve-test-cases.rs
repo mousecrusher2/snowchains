@@ -1,3 +1,4 @@
+use clap::{Parser, ValueEnum};
 use indicatif::ProgressDrawTarget;
 use snowchains_core::{
     color_spec,
@@ -9,42 +10,33 @@ use snowchains_core::{
 use std::{
     env, fmt,
     io::{self, Write as _},
-    str,
 };
-use structopt::StructOpt;
-use strum::{EnumString, EnumVariantNames, VariantNames as _};
 use termcolor::{BufferedStandardStream, Color, WriteColor as _};
 
-#[derive(StructOpt, Debug)]
+#[derive(Parser, Debug)]
 struct Opt {
-    #[structopt(long)]
+    #[arg(long)]
     full: bool,
 
-    #[structopt(short, long, value_name("HUMANTIME"))]
+    #[arg(short, long, value_name = "HUMANTIME")]
     timeout: Option<humantime::Duration>,
 
-    #[structopt(
-        long,
-        value_name("VIA"),
-        default_value("prompt"),
-        possible_values(CredentialsVia::VARIANTS)
-    )]
+    #[arg(long, value_name = "VIA", default_value = "prompt")]
     credentials: CredentialsVia,
 
-    #[structopt(short, long, value_name("CONTEST_ID"))]
+    #[arg(short, long, value_name = "CONTEST_ID")]
     contest: Option<String>,
 
-    #[structopt(
+    #[arg(
         short,
         long,
-        value_name("PROBLEM_NUMBERS_OR_SLUGS_IN_CONTEST"),
-        required_unless("contest")
+        value_name = "PROBLEM_NUMBERS_OR_SLUGS_IN_CONTEST",
+        required_unless_present = "contest"
     )]
     problems: Option<Vec<String>>,
 }
 
-#[derive(EnumString, EnumVariantNames, Debug, Clone, Copy)]
-#[strum(serialize_all = "kebab-case")]
+#[derive(ValueEnum, Debug, Clone, Copy)]
 enum CredentialsVia {
     Prompt,
     Env,
@@ -57,7 +49,7 @@ fn main() -> anyhow::Result<()> {
         credentials,
         problems,
         contest,
-    } = Opt::from_args();
+    } = Opt::parse();
 
     let outcome = Yukicoder::exec(RetrieveTestCases {
         targets: match (contest, problems) {

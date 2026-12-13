@@ -1,3 +1,4 @@
+use clap::{Parser, ValueEnum};
 use cookie_store::CookieStore;
 use indicatif::ProgressDrawTarget;
 use snowchains_core::{
@@ -8,26 +9,18 @@ use std::{
     env, fmt,
     io::{self, Write},
 };
-use structopt::StructOpt;
-use strum::{EnumString, EnumVariantNames, VariantNames as _};
 use termcolor::{BufferedStandardStream, Color, WriteColor as _};
 
-#[derive(StructOpt, Debug)]
+#[derive(Parser, Debug)]
 struct Opt {
-    #[structopt(short, long, value_name("HUMANTIME"))]
+    #[arg(short, long, value_name = "HUMANTIME")]
     timeout: Option<humantime::Duration>,
 
-    #[structopt(
-        long,
-        value_name("VIA"),
-        default_value("prompt"),
-        possible_values(CredentialsVia::VARIANTS)
-    )]
+    #[arg(long, value_name = "VIA", default_value = "prompt")]
     credentials: CredentialsVia,
 }
 
-#[derive(EnumString, EnumVariantNames, Debug, Clone, Copy)]
-#[strum(serialize_all = "kebab-case")]
+#[derive(ValueEnum, Debug, Clone, Copy)]
 enum CredentialsVia {
     Prompt,
     Env,
@@ -37,7 +30,7 @@ fn main() -> anyhow::Result<()> {
     let Opt {
         timeout,
         credentials,
-    } = Opt::from_args();
+    } = Opt::parse();
 
     let outcome = Codeforces::exec(Login {
         credentials: CodeforcesLoginCredentials {

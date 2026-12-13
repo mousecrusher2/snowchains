@@ -1,19 +1,19 @@
 use anyhow::{Context as _, bail};
+use clap::Parser;
 use indicatif::ProgressDrawTarget;
 use maplit::btreemap;
 use snowchains_core::{judge::CommandExpression, testsuite::TestSuite};
 use std::{env, ffi::OsString, fs, path::PathBuf};
-use structopt::StructOpt;
 use termcolor::BufferedStandardStream;
 
-#[derive(StructOpt, Debug)]
+#[derive(Parser, Debug)]
 struct Opt {
-    #[structopt(long, value_name("NAME"))]
+    #[arg(long, value_name = "NAME")]
     testcases: Option<Vec<String>>,
 
     file: PathBuf,
 
-    #[structopt(parse(from_os_str), raw(true), required(true))]
+    #[arg(raw = true, required = true)]
     args: Vec<OsString>,
 }
 
@@ -22,7 +22,7 @@ fn main() -> anyhow::Result<()> {
         testcases,
         file,
         args,
-    } = Opt::from_args();
+    } = Opt::parse();
 
     let cwd = env::current_dir().with_context(|| "Could not get the current directory")?;
     let file = cwd.join(file.strip_prefix(".").unwrap_or(&file));

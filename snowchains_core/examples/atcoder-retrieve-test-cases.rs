@@ -1,3 +1,4 @@
+use clap::{Parser, ValueEnum};
 use cookie_store::CookieStore;
 use indicatif::ProgressDrawTarget;
 use snowchains_core::{
@@ -12,39 +13,31 @@ use std::{
     io::{self, Write as _},
     path::{Path, PathBuf},
 };
-use structopt::StructOpt;
-use strum::{EnumString, EnumVariantNames, VariantNames as _};
 use termcolor::{BufferedStandardStream, Color, WriteColor as _};
 
-#[derive(StructOpt, Debug)]
+#[derive(Parser, Debug)]
 struct Opt {
-    #[structopt(long)]
+    #[arg(long)]
     full: bool,
 
-    #[structopt(short, long, value_name("HUMANTIME"))]
+    #[arg(short, long, value_name = "HUMANTIME")]
     timeout: Option<humantime::Duration>,
 
     /// How to read the Dropbox access token for `--full`
-    #[structopt(
-        long,
-        value_name("VIA"),
-        default_value("prompt"),
-        possible_values(CredentialsVia::VARIANTS)
-    )]
+    #[arg(long, value_name = "VIA", default_value = "prompt")]
     credentials: CredentialsVia,
 
     /// Path to a JSON Lines file containing the cookies of a logged-in session
-    #[structopt(long, value_name("PATH"))]
+    #[arg(long, value_name = "PATH")]
     cookies: Option<PathBuf>,
 
-    #[structopt(short, long, value_name("PROBLEMS"))]
+    #[arg(short, long, value_name = "PROBLEMS")]
     problems: Option<Vec<String>>,
 
     contest: String,
 }
 
-#[derive(EnumString, EnumVariantNames, Debug, Clone, Copy)]
-#[strum(serialize_all = "kebab-case")]
+#[derive(ValueEnum, Debug, Clone, Copy)]
 enum CredentialsVia {
     Prompt,
     Env,
@@ -58,7 +51,7 @@ fn main() -> anyhow::Result<()> {
         cookies,
         problems,
         contest,
-    } = Opt::from_args();
+    } = Opt::parse();
 
     let outcome = Atcoder::exec(RetrieveTestCases {
         targets: ProblemsInContest::Indexes {
