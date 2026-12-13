@@ -1,20 +1,16 @@
-use anyhow::{anyhow, Context as _};
+use anyhow::Context as _;
 use cookie_store::CookieStore;
 use indicatif::ProgressDrawTarget;
 use snowchains_core::{
     color_spec,
-    web::{
-        Atcoder, AtcoderSubmitCredentials, CookieStorage, ProblemInContest, StatusCodeColor, Submit,
-    },
+    web::{Atcoder, CookieStorage, ProblemInContest, StatusCodeColor, Submit},
 };
 use std::{
-    env, fmt, fs,
+    fmt, fs,
     io::{self, Write as _},
-    path::PathBuf,
-    str,
+    path::{Path, PathBuf},
 };
 use structopt::StructOpt;
-use strum::{EnumString, EnumVariantNames, VariantNames as _};
 use termcolor::{BufferedStandardStream, Color, WriteColor as _};
 
 #[derive(StructOpt, Debug)]
@@ -25,14 +21,7 @@ struct Opt {
     #[structopt(short, long, value_name("HUMANTIME"))]
     timeout: Option<humantime::Duration>,
 
-    #[structopt(
-        long,
-        value_name("VIA"),
-        default_value("prompt"),
-        possible_values(CredentialsVia::VARIANTS)
-    )]
-    credentials: CredentialsVia,
-
+    /// Path to a JSON Lines file containing the cookies of a logged-in session
     #[structopt(long, value_name("PATH"))]
     cookies: Option<PathBuf>,
 
@@ -45,18 +34,10 @@ struct Opt {
     file: PathBuf,
 }
 
-#[derive(EnumString, EnumVariantNames, Debug, Clone, Copy)]
-#[strum(serialize_all = "kebab-case")]
-enum CredentialsVia {
-    Prompt,
-    Env,
-}
-
 fn main() -> anyhow::Result<()> {
     let Opt {
         no_watch,
         timeout,
-        credentials,
         cookies,
         contest,
         problem,
@@ -66,30 +47,12 @@ fn main() -> anyhow::Result<()> {
 
     let outcome = Atcoder::exec(Submit {
         target: ProblemInContest::Index { contest, problem },
-        credentials: AtcoderSubmitCredentials {
-            username_and_password: &mut username_and_password(credentials),
-        },
+        credentials: (),
         language_id,
         code: fs::read_to_string(&file)
             .with_context(|| format!("Failed to read {}", file.display()))?,
         watch_submission: !no_watch,
-        cookie_storage: CookieStorage {
-            cookie_store: CookieStore::default(),
-            on_update: Box::new(move |cookie_store| -> _ {
-                if let Some(cookies) = &cookies {
-                    let mut content = vec![];
-
-                    #[allow(deprecated)]
-                    cookie_store
-                        .save_json(&mut content)
-                        .map_err(|e| anyhow!("{}", e))?;
-
-                    fs::write(cookies, content)
-                        .with_context(|| format!("Could not write `{}`", cookies.display()))?;
-                }
-                Ok(())
-            }),
-        },
+        cookie_storage: cookie_storage(cookies.as_deref())?,
         timeout: timeout.map(Into::into),
         shell: Shell::new(),
     })?;
@@ -100,16 +63,13 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn username_and_password(via: CredentialsVia) -> impl FnMut() -> anyhow::Result<(String, String)> {
-    move || {
-        let username_and_password = match via {
-            CredentialsVia::Prompt => (
-                rprompt::prompt_reply_stderr("Username: ")?,
-                rpassword::read_password_from_tty(Some("Password: "))?,
-            ),
-            CredentialsVia::Env => (env::var("ATCODER_USERNAME")?, env::var("ATCODER_PASSWORD")?),
-        };
-        Ok(username_and_password)
+fn cookie_storage(path: Option<&Path>) -> anyhow::Result<CookieStorage> {
+    match path {
+        Some(path) => CookieStorage::with_jsonl(path),
+        None => Ok(CookieStorage {
+            cookie_store: CookieStore::default(),
+            on_update: Box::new(|_| Ok(())),
+        }),
     }
 }
 

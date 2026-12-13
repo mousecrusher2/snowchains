@@ -4,9 +4,9 @@ use crate::{
         TestSuite,
     },
     web::{
-        AnsiColored, CaseConverted, CookieStorage, Exec, Login, LoginOutcome, LowerCase,
-        Participate, ParticipateOutcome, Platform, ProblemInContest, ProblemsInContest,
-        ResponseExt as _, RetrieveFullTestCases, RetrieveLanguages, RetrieveLanguagesOutcome,
+        AnsiColored, CaseConverted, CookieStorage, Exec, LowerCase, Participate,
+        ParticipateOutcome, Platform, ProblemInContest, ProblemsInContest, ResponseExt as _,
+        RetrieveFullTestCases, RetrieveLanguages, RetrieveLanguagesOutcome,
         RetrieveSubmissionSummaries, RetrieveTestCases, RetrieveTestCasesOutcome,
         RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest,
         RetrieveTestCasesOutcomeProblemTextFiles, Session, SessionMut, Shell, Submit,
@@ -32,9 +32,7 @@ use std::{
     convert::Infallible,
     fmt,
     hash::Hash,
-    io,
-    marker::PhantomData,
-    mem,
+    io, mem,
     ops::Deref,
     path::Path,
     str::FromStr,
@@ -59,11 +57,9 @@ pub fn contest_id_from_url(url: &Url) -> anyhow::Result<String> {
 }
 
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
-pub enum Atcoder<'closures> {
-    Infallible(Infallible, PhantomData<fn() -> &'closures ()>),
-}
+pub enum Atcoder {}
 
-impl Atcoder<'_> {
+impl Atcoder {
     pub fn exec<A>(args: A) -> anyhow::Result<<Self as Exec<A>>::Output>
     where
         Self: Exec<A>,
@@ -72,60 +68,31 @@ impl Atcoder<'_> {
     }
 }
 
-impl<'closures> Platform for Atcoder<'closures> {
+impl Platform for Atcoder {
     type CookieStorage = CookieStorage;
-    type LoginCredentials = AtcoderLoginCredentials<'closures>;
+    type LoginCredentials = Infallible;
     type ParticipateTarget = AtcoderParticipateTarget;
-    type ParticipateCredentials = AtcoderParticipateCredentials<'closures>;
+    type ParticipateCredentials = ();
     type RetrieveLanguagesTarget = AtcoderRetrieveLanguagesTarget;
-    type RetrieveLanguagesCredentials = AtcoderRetrieveLanguagesCredentials<'closures>;
+    type RetrieveLanguagesCredentials = ();
     type RetrieveTestCasesTargets = ProblemsInContest;
-    type RetrieveTestCasesCredentials = AtcoderRetrieveSampleTestCasesCredentials<'closures>;
+    type RetrieveTestCasesCredentials = ();
     type RetrieveFullTestCasesCredentials = AtcoderRetrieveFullTestCasesCredentials;
     type RetrieveSubmissionSummariesTarget = AtcoderRetrieveSubmissionSummariesTarget;
-    type RetrieveSubmissionSummariesCredentials =
-        AtcoderRetrieveSubmissionSummariesCredentials<'closures>;
+    type RetrieveSubmissionSummariesCredentials = ();
     type WatchSubmissionsTarget = AtcoderWatchSubmissionsTarget;
-    type WatchSubmissionsCredentials = AtcoderWatchSubmissionsCredentials<'closures>;
+    type WatchSubmissionsCredentials = ();
     type SubmitTarget = ProblemInContest;
-    type SubmitCredentials = AtcoderSubmitCredentials<'closures>;
+    type SubmitCredentials = ();
 }
 
-impl<S: Shell> Exec<Login<Self, S>> for Atcoder<'_> {
-    type Output = LoginOutcome;
-
-    fn exec(args: Login<Self, S>) -> anyhow::Result<LoginOutcome> {
-        let Login {
-            credentials:
-                AtcoderLoginCredentials {
-                    username_and_password,
-                },
-            cookie_storage,
-            timeout,
-            shell,
-        } = args;
-
-        let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
-
-        if check_logged_in(&mut sess)? {
-            Ok(LoginOutcome::AlreadyLoggedIn)
-        } else {
-            login(sess, username_and_password)?;
-            Ok(LoginOutcome::Success)
-        }
-    }
-}
-
-impl<S: Shell> Exec<Participate<Self, S>> for Atcoder<'_> {
+impl<S: Shell> Exec<Participate<Self, S>> for Atcoder {
     type Output = ParticipateOutcome;
 
     fn exec(args: Participate<Self, S>) -> anyhow::Result<ParticipateOutcome> {
         let Participate {
             target: AtcoderParticipateTarget { contest },
-            credentials:
-                AtcoderParticipateCredentials {
-                    username_and_password,
-                },
+            credentials: (),
             cookie_storage,
             timeout,
             shell,
@@ -133,20 +100,17 @@ impl<S: Shell> Exec<Participate<Self, S>> for Atcoder<'_> {
 
         let contest = CaseConverted::new(contest);
         let sess = Session::new(timeout, Some(cookie_storage), shell)?;
-        participate(sess, username_and_password, &contest, true)
+        participate(sess, &contest, true)
     }
 }
 
-impl<S: Shell> Exec<RetrieveLanguages<Self, S>> for Atcoder<'_> {
+impl<S: Shell> Exec<RetrieveLanguages<Self, S>> for Atcoder {
     type Output = RetrieveLanguagesOutcome;
 
     fn exec(args: RetrieveLanguages<Self, S>) -> anyhow::Result<RetrieveLanguagesOutcome> {
         let RetrieveLanguages {
             target,
-            credentials:
-                AtcoderRetrieveLanguagesCredentials {
-                    username_and_password,
-                },
+            credentials: (),
             cookie_storage,
             timeout,
             shell,
@@ -163,12 +127,10 @@ impl<S: Shell> Exec<RetrieveLanguages<Self, S>> for Atcoder<'_> {
 
         let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
 
-        if !check_logged_in(&mut sess)? {
-            login(&mut sess, username_and_password)?;
-        }
+        ensure_logged_in(&mut sess)?;
 
         let url = if let Some(problem) = problem {
-            let (_, url) = retrieve_tasks_page(&mut sess, || unreachable!(), &contest)?
+            let (_, url) = retrieve_tasks_page(&mut sess, &contest)?
                 .extract_task_indexes_and_urls()?
                 .into_iter()
                 .find(|(name, _)| name.eq_ignore_ascii_case(&problem))
@@ -190,16 +152,13 @@ impl<S: Shell> Exec<RetrieveLanguages<Self, S>> for Atcoder<'_> {
     }
 }
 
-impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder<'_> {
+impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder {
     type Output = RetrieveTestCasesOutcome;
 
     fn exec(args: RetrieveTestCases<Self, S>) -> anyhow::Result<RetrieveTestCasesOutcome> {
         let RetrieveTestCases {
             targets,
-            credentials:
-                AtcoderRetrieveSampleTestCasesCredentials {
-                    username_and_password,
-                },
+            credentials: (),
             full,
             cookie_storage,
             timeout,
@@ -208,7 +167,7 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder<'_> {
 
         let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
 
-        let mut outcome = retrieve_sample_test_cases(&mut sess, username_and_password, &targets)?;
+        let mut outcome = retrieve_sample_test_cases(&mut sess, &targets)?;
 
         if let Some(RetrieveFullTestCases {
             credentials:
@@ -463,7 +422,7 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder<'_> {
     }
 }
 
-impl<S: Shell> Exec<RetrieveSubmissionSummaries<Self, S>> for Atcoder<'_> {
+impl<S: Shell> Exec<RetrieveSubmissionSummaries<Self, S>> for Atcoder {
     type Output = AtcoderRetrieveSubmissionSummariesOutcome;
 
     fn exec(
@@ -471,10 +430,7 @@ impl<S: Shell> Exec<RetrieveSubmissionSummaries<Self, S>> for Atcoder<'_> {
     ) -> anyhow::Result<AtcoderRetrieveSubmissionSummariesOutcome> {
         let RetrieveSubmissionSummaries {
             target: AtcoderRetrieveSubmissionSummariesTarget { contest },
-            credentials:
-                AtcoderRetrieveSubmissionSummariesCredentials {
-                    username_and_password,
-                },
+            credentials: (),
             cookie_storage,
             timeout,
             shell,
@@ -484,13 +440,10 @@ impl<S: Shell> Exec<RetrieveSubmissionSummaries<Self, S>> for Atcoder<'_> {
 
         let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
 
-        let (mut summaries, num_pages) =
-            retrieve_submission_summaries(&mut sess, &contest, 1, username_and_password)?;
+        let (mut summaries, num_pages) = retrieve_submission_summaries(&mut sess, &contest, 1)?;
 
         for page in 2..=num_pages {
-            let (extend, _) = retrieve_submission_summaries(&mut sess, &contest, page, || {
-                bail!("should be logged in");
-            })?;
+            let (extend, _) = retrieve_submission_summaries(&mut sess, &contest, page)?;
             summaries.extend(extend);
         }
 
@@ -498,16 +451,13 @@ impl<S: Shell> Exec<RetrieveSubmissionSummaries<Self, S>> for Atcoder<'_> {
     }
 }
 
-impl<S: Shell> Exec<Submit<Self, S>> for Atcoder<'_> {
+impl<S: Shell> Exec<Submit<Self, S>> for Atcoder {
     type Output = SubmitOutcome;
 
     fn exec(args: Submit<Self, S>) -> anyhow::Result<SubmitOutcome> {
         let Submit {
             target,
-            credentials:
-                AtcoderSubmitCredentials {
-                    username_and_password,
-                },
+            credentials: (),
             language_id,
             code,
             watch_submission,
@@ -522,7 +472,7 @@ impl<S: Shell> Exec<Submit<Self, S>> for Atcoder<'_> {
             ProblemInContest::Index { contest, problem } => {
                 let contest = CaseConverted::<LowerCase>::new(contest);
 
-                let tasks_page = retrieve_tasks_page(&mut sess, username_and_password, &contest)?;
+                let tasks_page = retrieve_tasks_page(&mut sess, &contest)?;
 
                 let (_, url) = tasks_page
                     .extract_task_indexes_and_urls()?
@@ -569,9 +519,7 @@ impl<S: Shell> Exec<Submit<Self, S>> for Atcoder<'_> {
 
             if loc.path().starts_with("/contests/") && loc.path().ends_with("/submissions/me") {
                 let (submission_summaries, _) =
-                    retrieve_submission_summaries(&mut sess, &contest, 1, || {
-                        bail!("Should be logged in")
-                    })?;
+                    retrieve_submission_summaries(&mut sess, &contest, 1)?;
 
                 let outcome = SubmitOutcome {
                     problem_screen_name: Some(problem_screen_name),
@@ -594,16 +542,13 @@ impl<S: Shell> Exec<Submit<Self, S>> for Atcoder<'_> {
     }
 }
 
-impl<S: Shell> Exec<WatchSubmissions<Self, S>> for Atcoder<'_> {
+impl<S: Shell> Exec<WatchSubmissions<Self, S>> for Atcoder {
     type Output = ();
 
     fn exec(args: WatchSubmissions<Self, S>) -> anyhow::Result<()> {
         let WatchSubmissions {
             target: AtcoderWatchSubmissionsTarget { contest },
-            credentials:
-                AtcoderWatchSubmissionsCredentials {
-                    username_and_password,
-                },
+            credentials: (),
             cookie_storage,
             timeout,
             mut shell,
@@ -613,8 +558,7 @@ impl<S: Shell> Exec<WatchSubmissions<Self, S>> for Atcoder<'_> {
 
         let mut sess = Session::new(timeout, Some(cookie_storage), &mut shell)?;
 
-        let (summaries, _) =
-            retrieve_submission_summaries(&mut sess, &contest, 1, username_and_password)?;
+        let (summaries, _) = retrieve_submission_summaries(&mut sess, &contest, 1)?;
 
         let any_incomplete = summaries.iter().any(|SubmissionSummary { status, .. }| {
             matches!(status, Verdict::Wj | Verdict::Judging(..))
@@ -630,30 +574,14 @@ impl<S: Shell> Exec<WatchSubmissions<Self, S>> for Atcoder<'_> {
     }
 }
 
-pub struct AtcoderLoginCredentials<'closures> {
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
-}
-
 #[derive(Debug)]
 pub struct AtcoderParticipateTarget {
     pub contest: String,
 }
 
-pub struct AtcoderParticipateCredentials<'closures> {
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
-}
-
 #[derive(Debug)]
 pub struct AtcoderRetrieveLanguagesTarget {
     pub contest_and_problem: Option<(String, String)>,
-}
-
-pub struct AtcoderRetrieveLanguagesCredentials<'closures> {
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
-}
-
-pub struct AtcoderRetrieveSampleTestCasesCredentials<'closures> {
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
 }
 
 #[derive(Debug)]
@@ -664,10 +592,6 @@ pub struct AtcoderRetrieveFullTestCasesCredentials {
 #[derive(Debug)]
 pub struct AtcoderRetrieveSubmissionSummariesTarget {
     pub contest: String,
-}
-
-pub struct AtcoderRetrieveSubmissionSummariesCredentials<'closures> {
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
 }
 
 #[non_exhaustive]
@@ -687,23 +611,14 @@ pub struct AtcoderWatchSubmissionsTarget {
     pub contest: String,
 }
 
-pub struct AtcoderWatchSubmissionsCredentials<'closures> {
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
-}
-
-pub struct AtcoderSubmitCredentials<'closures> {
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
-}
-
 fn retrieve_sample_test_cases(
     mut sess: impl SessionMut,
-    mut username_and_password: impl FnMut() -> anyhow::Result<(String, String)>,
     targets: &ProblemsInContest,
 ) -> anyhow::Result<RetrieveTestCasesOutcome> {
     let problems = match targets.clone() {
         ProblemsInContest::Indexes { contest, problems } => {
             let contest = CaseConverted::<LowerCase>::new(contest);
-            let html = retrieve_tasks_page(&mut sess, username_and_password, &contest)?;
+            let html = retrieve_tasks_page(&mut sess, &contest)?;
 
             let contest_display_name = html
                 .extract_title()?
@@ -743,8 +658,7 @@ fn retrieve_sample_test_cases(
                 if let Some((_, _, only)) = problems.get_mut(&contest) {
                     only.insert(url);
                 } else {
-                    let html =
-                        retrieve_tasks_page(&mut sess, &mut username_and_password, &contest)?;
+                    let html = retrieve_tasks_page(&mut sess, &contest)?;
                     let contest_display_name = html
                         .extract_title()?
                         .trim_start_matches("Tasks - ")
@@ -855,40 +769,7 @@ fn retrieve_sample_test_cases(
     Ok(outcome)
 }
 
-fn login(
-    mut sess: impl SessionMut,
-    mut username_and_password: impl FnMut() -> anyhow::Result<(String, String)>,
-) -> anyhow::Result<()> {
-    while {
-        let (username, password) = username_and_password()?;
-
-        let csrf_token = sess
-            .get(url!("/login"))
-            .colorize_status_code(&[200], (), ..)
-            .send()?
-            .ensure_status(&[200])?
-            .html()?
-            .extract_csrf_token()?;
-
-        let payload = hashmap!(
-            "csrf_token" => csrf_token,
-            "username" => username,
-            "password" => password,
-        );
-
-        sess.post(url!("/login"))
-            .form(&payload)
-            .colorize_status_code(&[302], (), ..)
-            .send()?
-            .ensure_status(&[302])?;
-
-        !check_logged_in(&mut sess)?
-    } {}
-
-    Ok(())
-}
-
-fn check_logged_in(mut sess: impl SessionMut) -> anyhow::Result<bool> {
+fn ensure_logged_in(mut sess: impl SessionMut) -> anyhow::Result<()> {
     let status = sess
         .get(url!("/settings"))
         .colorize_status_code(&[200], &[302], ())
@@ -896,12 +777,17 @@ fn check_logged_in(mut sess: impl SessionMut) -> anyhow::Result<bool> {
         .ensure_status(&[200, 302])?
         .status();
 
-    Ok(status == 200)
+    if status != 200 {
+        bail!(
+            "Not logged in to AtCoder. Logging in with username and password is not supported. \
+             Provide the cookies of a logged-in session",
+        );
+    }
+    Ok(())
 }
 
 fn participate(
     mut sess: impl SessionMut,
-    credentials: impl FnMut() -> anyhow::Result<(String, String)>,
     contest: &CaseConverted<LowerCase>,
     explicit: bool,
 ) -> anyhow::Result<ParticipateOutcome> {
@@ -926,9 +812,7 @@ fn participate(
         status.raise_if_not_begun()?;
     }
 
-    if !check_logged_in(&mut sess)? {
-        login(&mut sess, credentials)?;
-    }
+    ensure_logged_in(&mut sess)?;
 
     if status.is_finished() {
         Ok(ParticipateOutcome::ContestIsFinished)
@@ -958,7 +842,6 @@ fn participate(
 
 fn retrieve_tasks_page(
     mut sess: impl SessionMut,
-    username_and_password: impl FnMut() -> anyhow::Result<(String, String)>,
     contest: &CaseConverted<LowerCase>,
 ) -> anyhow::Result<Html> {
     let res = sess
@@ -970,7 +853,7 @@ fn retrieve_tasks_page(
     if res.status() == 200 {
         res.html().map_err(Into::into)
     } else {
-        participate(&mut sess, username_and_password, contest, false)?;
+        participate(&mut sess, contest, false)?;
 
         sess.get(url!("/contests/{}/tasks", contest))
             .colorize_status_code(&[200], (), ..)
@@ -985,7 +868,6 @@ fn retrieve_submission_summaries(
     mut sess: impl SessionMut,
     contest: &CaseConverted<LowerCase>,
     page: u32,
-    username_and_password: impl FnMut() -> anyhow::Result<(String, String)>,
 ) -> anyhow::Result<(Vec<SubmissionSummary>, u32)> {
     let res = sess
         .get(submissions_me(contest, page))
@@ -996,7 +878,7 @@ fn retrieve_submission_summaries(
     return if res.status() == 200 {
         res
     } else {
-        participate(&mut sess, username_and_password, contest, false)?;
+        participate(&mut sess, contest, false)?;
         sess.get(submissions_me(contest, page))
             .colorize_status_code(&[200], (), ..)
             .send()?

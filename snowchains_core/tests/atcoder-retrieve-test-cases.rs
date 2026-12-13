@@ -2,8 +2,7 @@ use cookie_store::CookieStore;
 use insta::{assert_debug_snapshot, assert_json_snapshot};
 use reqwest::{Method, StatusCode};
 use snowchains_core::web::{
-    Atcoder, AtcoderRetrieveSampleTestCasesCredentials, CookieStorage, ProblemsInContest,
-    RetrieveTestCases, StatusCodeColor,
+    Atcoder, CookieStorage, ProblemsInContest, RetrieveTestCases, StatusCodeColor,
 };
 use std::{
     fmt,
@@ -14,66 +13,45 @@ use url::Url;
 
 #[test]
 fn abc003_samples() -> anyhow::Result<()> {
-    test("abc003", || unreachable!())
+    test("abc003")
 }
 
 #[test]
 fn abc007_samples() -> anyhow::Result<()> {
-    test("abc007", || unreachable!())
+    test("abc007")
 }
 
 #[test]
 fn abc019_samples() -> anyhow::Result<()> {
-    test("abc019", || unreachable!())
+    test("abc019")
 }
 
 #[test]
 fn agc028_samples() -> anyhow::Result<()> {
-    test("agc028", || unreachable!())
+    test("agc028")
 }
 
 #[test]
 fn agc044_samples() -> anyhow::Result<()> {
-    test("agc044", || unreachable!())
+    test("agc044")
 }
 
 #[test]
 fn agc047_samples() -> anyhow::Result<()> {
-    test("agc047", || unreachable!())
+    test("agc047")
 }
 
 #[test]
 fn arc019_samples() -> anyhow::Result<()> {
-    test("arc019", || unreachable!())
+    test("arc019")
 }
 
 #[test]
 fn arc021_samples() -> anyhow::Result<()> {
-    test("arc021", || unreachable!())
+    test("arc021")
 }
 
-#[cfg(feature = "__test_with_credentials")]
-#[test]
-fn practice_samples() -> anyhow::Result<()> {
-    use anyhow::Context as _;
-    use std::env;
-
-    fn username_and_password() -> anyhow::Result<(String, String)> {
-        (|| {
-            let username = env::var("ATCODER_USERNAME")?;
-            let password = env::var("ATCODER_PASSWORD")?;
-            Ok::<_, env::VarError>((username, password))
-        })()
-        .with_context(|| "`$ATCODER_USERNAME` and `$ATCODER_PASSWORD` are requied")
-    }
-
-    test("practice", username_and_password)
-}
-
-fn test(
-    contest: &str,
-    username_and_password: fn() -> anyhow::Result<(String, String)>,
-) -> anyhow::Result<()> {
+fn test(contest: &str) -> anyhow::Result<()> {
     const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 
     struct Shell<'a>(&'a mut Vec<Message>);
@@ -128,9 +106,7 @@ fn test(
             contest: contest.to_owned(),
             problems: None,
         },
-        credentials: AtcoderRetrieveSampleTestCasesCredentials {
-            username_and_password: &mut { username_and_password },
-        },
+        credentials: (),
         full: None,
         cookie_storage: CookieStorage {
             cookie_store: CookieStore::default(),

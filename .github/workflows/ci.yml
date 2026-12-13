@@ -60,8 +60,6 @@ jobs:
           RUSTFLAGS: '-Zprofile -Ccodegen-units=1 -Cinline-threshold=0 -Clink-dead-code -Coverflow-checks=off'
           RUSTDOCFLAGS: '-Zprofile -Ccodegen-units=1 -Cinline-threshold=0 -Clink-dead-code -Coverflow-checks=off'
           RUST_BACKTRACE: full
-          ATCODER_USERNAME: ${{ secrets.ATCODER_USERNAME }}
-          ATCODER_PASSWORD: ${{ secrets.ATCODER_PASSWORD }}
           CODEFORCES_USERNAME: ${{ secrets.CODEFORCES_USERNAME }}
           CODEFORCES_PASSWORD: ${{ secrets.CODEFORCES_PASSWORD }}
 
@@ -136,7 +134,7 @@ jobs:
       - name: Determine `cargo test` features
         id: cargo-test-features
         run: |
-          if ${{ !!secrets.ATCODER_USERNAME }}; then
+          if ${{ !!secrets.CODEFORCES_USERNAME }}; then
             echo '::set-output name=features::--features snowchains_core/__test_with_credentials'
           else
             echo '::set-output name=features::'
@@ -150,7 +148,5 @@ jobs:
           args: --no-fail-fast --workspace ${{ steps.cargo-test-features.outputs.features }} --target ${{ matrix.target-triple }}
         env:
           RUST_BACKTRACE: full
-          ATCODER_USERNAME: ${{ secrets.ATCODER_USERNAME }}
-          ATCODER_PASSWORD: ${{ secrets.ATCODER_PASSWORD }}
           CODEFORCES_USERNAME: ${{ secrets.CODEFORCES_USERNAME }}
           CODEFORCES_PASSWORD: ${{ secrets.CODEFORCES_PASSWORD }}

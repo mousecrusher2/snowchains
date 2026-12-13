@@ -3,14 +3,14 @@ use indicatif::ProgressDrawTarget;
 use snowchains_core::{
     color_spec,
     web::{
-        Atcoder, AtcoderRetrieveFullTestCasesCredentials,
-        AtcoderRetrieveSampleTestCasesCredentials, CookieStorage, ProblemsInContest,
+        Atcoder, AtcoderRetrieveFullTestCasesCredentials, CookieStorage, ProblemsInContest,
         RetrieveFullTestCases, RetrieveTestCases, StatusCodeColor,
     },
 };
 use std::{
     env, fmt,
     io::{self, Write as _},
+    path::{Path, PathBuf},
 };
 use structopt::StructOpt;
 use strum::{EnumString, EnumVariantNames, VariantNames as _};
@@ -24,6 +24,7 @@ struct Opt {
     #[structopt(short, long, value_name("HUMANTIME"))]
     timeout: Option<humantime::Duration>,
 
+    /// How to read the Dropbox access token for `--full`
     #[structopt(
         long,
         value_name("VIA"),
@@ -31,6 +32,10 @@ struct Opt {
         possible_values(CredentialsVia::VARIANTS)
     )]
     credentials: CredentialsVia,
+
+    /// Path to a JSON Lines file containing the cookies of a logged-in session
+    #[structopt(long, value_name("PATH"))]
+    cookies: Option<PathBuf>,
 
     #[structopt(short, long, value_name("PROBLEMS"))]
     problems: Option<Vec<String>>,
@@ -50,6 +55,7 @@ fn main() -> anyhow::Result<()> {
         full,
         timeout,
         credentials,
+        cookies,
         problems,
         contest,
     } = Opt::from_args();
@@ -59,9 +65,7 @@ fn main() -> anyhow::Result<()> {
             contest,
             problems: problems.map(|ps| ps.into_iter().collect()),
         },
-        credentials: AtcoderRetrieveSampleTestCasesCredentials {
-            username_and_password: &mut username_and_password(credentials),
-        },
+        credentials: (),
         full: if full {
             Some(RetrieveFullTestCases {
                 credentials: AtcoderRetrieveFullTestCasesCredentials {
@@ -76,10 +80,7 @@ fn main() -> anyhow::Result<()> {
         } else {
             None
         },
-        cookie_storage: CookieStorage {
-            cookie_store: CookieStore::default(),
-            on_update: Box::new(|_| Ok(())),
-        },
+        cookie_storage: cookie_storage(cookies.as_deref())?,
         timeout: timeout.map(Into::into),
         shell: Shell::new(),
     })?;
@@ -89,16 +90,13 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn username_and_password(via: CredentialsVia) -> impl FnMut() -> anyhow::Result<(String, String)> {
-    move || {
-        let username_and_password = match via {
-            CredentialsVia::Prompt => (
-                rprompt::prompt_reply_stderr("Username: ")?,
-                rpassword::read_password_from_tty(Some("Password: "))?,
-            ),
-            CredentialsVia::Env => (env::var("ATCODER_USERNAME")?, env::var("ATCODER_PASSWORD")?),
-        };
-        Ok(username_and_password)
+fn cookie_storage(path: Option<&Path>) -> anyhow::Result<CookieStorage> {
+    match path {
+        Some(path) => CookieStorage::with_jsonl(path),
+        None => Ok(CookieStorage {
+            cookie_store: CookieStore::default(),
+            on_update: Box::new(|_| Ok(())),
+        }),
     }
 }
 

@@ -59,13 +59,10 @@ mod yukicoder;
 
 pub use crate::web::{
     atcoder::{
-        contest_id_from_url as atcoder_contest_id, Atcoder, AtcoderLoginCredentials,
-        AtcoderParticipateCredentials, AtcoderParticipateTarget,
-        AtcoderRetrieveFullTestCasesCredentials, AtcoderRetrieveLanguagesCredentials,
-        AtcoderRetrieveLanguagesTarget, AtcoderRetrieveSampleTestCasesCredentials,
-        AtcoderRetrieveSubmissionSummariesCredentials, AtcoderRetrieveSubmissionSummariesOutcome,
-        AtcoderRetrieveSubmissionSummariesTarget, AtcoderSubmitCredentials,
-        AtcoderWatchSubmissionsCredentials, AtcoderWatchSubmissionsTarget,
+        contest_id_from_url as atcoder_contest_id, Atcoder, AtcoderParticipateTarget,
+        AtcoderRetrieveFullTestCasesCredentials, AtcoderRetrieveLanguagesTarget,
+        AtcoderRetrieveSubmissionSummariesOutcome, AtcoderRetrieveSubmissionSummariesTarget,
+        AtcoderWatchSubmissionsTarget,
     },
     codeforces::{
         contest_id_from_url as codeforces_contest_id, Codeforces, CodeforcesLoginCredentials,
