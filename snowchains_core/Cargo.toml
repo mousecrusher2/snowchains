@@ -17,7 +17,6 @@ __test_with_credentials = []
 [dependencies]
 anyhow = "1.0.52"
 cookie_store = "0.22.1"
-derivative = "2.2.0"
 derive_more = "0.99.17"
 easy-ext = "0.2.6"
 either = "1.6.1"

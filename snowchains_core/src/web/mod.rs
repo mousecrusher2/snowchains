@@ -79,7 +79,6 @@ pub use crate::web::{
 use crate::testsuite::TestSuite;
 use anyhow::{Context as _, anyhow, bail};
 use cookie_store::CookieStore;
-use derivative::Derivative;
 use derive_more::{Display, From};
 use easy_ext::ext;
 use fs2::FileExt as _;
@@ -872,8 +871,7 @@ impl StatusCodeRange for &'static [u16; 2] {
     }
 }
 
-#[derive(Derivative, Display)]
-#[derivative(Default, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Display)]
 #[display(fmt = "{}", inner)]
 struct CaseConverted<C> {
     inner: String,
