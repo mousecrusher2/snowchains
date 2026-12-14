@@ -1,6 +1,6 @@
 macro_rules! lazy_url {
     ($url:literal $(,)?) => {
-        ::std::sync::LazyLock::new(|| $url.parse().unwrap())
+        ::std::sync::LazyLock::new(|| ::url::Url::parse($url).unwrap())
     };
 }
 
