@@ -1,146 +1,50 @@
 name: CI
 
 on:
-  schedule:
-    - cron: '0 0 * * 0'
   push:
     branches:
       - master
-      - staging
-      - trying
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+**'
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   rustfmt:
     name: Rustfmt
-    runs-on: ubuntu-18.04
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
-
-      - name: Setup `stable-x86_64-unknown-linux-gnu`
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable-x86_64-unknown-linux-gnu
-          default: true
-          profile: minimal
-          components: rustfmt
+        uses: actions/checkout@v7
 
       - name: cargo-fmt
-        uses: actions-rs/cargo@v1
-        with:
-          command: fmt
-          args: --all -- --check
-
-  grcov:
-    name: grcov
-    runs-on: ubuntu-18.04
-    if: "github.repository_owner == 'qryxip' && github.ref == 'refs/heads/master'"
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v2
-
-      - name: Install `nightly-x86_64-unknown-linux-gnu`
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: nightly
-          override: true
-
-      - name: cargo-test
-        uses: actions-rs/cargo@v1
-        with:
-          command: test
-          args: --no-fail-fast --workspace -- --include-ignored
-        env:
-          CARGO_INCREMENTAL: '0'
-          RUSTFLAGS: '-Zprofile -Ccodegen-units=1 -Cinline-threshold=0 -Clink-dead-code -Coverflow-checks=off'
-          RUSTDOCFLAGS: '-Zprofile -Ccodegen-units=1 -Cinline-threshold=0 -Clink-dead-code -Coverflow-checks=off'
-          RUST_BACKTRACE: full
-          CODEFORCES_USERNAME: ${{ secrets.CODEFORCES_USERNAME }}
-          CODEFORCES_PASSWORD: ${{ secrets.CODEFORCES_PASSWORD }}
-
-      - name: grcov
-        id: grcov
-        uses: actions-rs/grcov@v0.1
-
-      - name: Codecov
-        uses: codecov/codecov-action@v1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          file: ${{ steps.grcov.outputs.report }}
+        run: cargo fmt --all -- --check
 
   build:
     strategy:
       fail-fast: false
       matrix:
-        name:
-          - stable-x86_64-pc-windows-msvc
-          - stable-x86_64-apple-darwin
-          - stable-x86_64-unknown-linux-gnu
-        include:
-          - { name: stable-x86_64-pc-windows-msvc   , channel: stable, target-triple: x86_64-pc-windows-msvc   , host-triple: x86_64-pc-windows-msvc  , os: windows-2019 }
-          - { name: stable-x86_64-apple-darwin      , channel: stable, target-triple: x86_64-apple-darwin      , host-triple: x86_64-apple-darwin     , os: macos-10.15  }
-          - { name: stable-x86_64-unknown-linux-gnu , channel: stable, target-triple: x86_64-unknown-linux-gnu , host-triple: x86_64-unknown-linux-gnu, os: ubuntu-18.04 }
+        os:
+          - windows-latest
+          - macos-latest
+          - ubuntu-latest
 
-    name: ${{ matrix.name }}
+    name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
-
-      # Workaround for https://github.com/actions/cache/issues/403
-      - name: Install GNU tar
-        run: |
-          brew install gnu-tar
-          echo "PATH=/usr/local/opt/gnu-tar/libexec/gnubin:$PATH" >> $GITHUB_ENV
-        if: matrix.os == 'macos-10.15'
-
-      - name: 'Setup `${{ matrix.channel }}-${{ matrix.host-triple }}` (target: `${{ matrix.target-triple }}`)'
-        id: install-toolchain
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: ${{ matrix.channel }}-${{ matrix.host-triple }}
-          target: ${{ matrix.target-triple }}
-          default: true
-          profile: minimal
-          components: clippy
+        uses: actions/checkout@v7
 
       - name: Cache
-        uses: actions/cache@v2
-        with:
-          path: |
-            ~/.cargo/git
-            ~/.cargo/registry
-            ./target
-          key: build-${{ matrix.name }}-${{ steps.install-toolchain.outputs.rustc_hash }}-${{ hashFiles('./**/Cargo.*') }}
+        uses: Swatinem/rust-cache@v2
 
       - name: cargo-clippy
-        uses: actions-rs/cargo@v1
-        with:
-          command: clippy
-          args: --workspace --all-targets --target ${{ matrix.target-triple }} -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Determine `cargo test` arguments
-        id: cargo-test-args
-        run: |
-          if ${{ !!secrets.CODEFORCES_USERNAME }}; then
-            echo '::set-output name=args::--include-ignored'
-          else
-            echo '::set-output name=args::--include-ignored --skip contest340'
-          fi
-        shell: bash
-
+      # Tests that access the real websites are `#[ignore]`d. Run them with the `Online tests` workflow.
       - name: cargo-test
-        uses: actions-rs/cargo@v1
-        with:
-          command: test
-          args: --no-fail-fast --workspace --target ${{ matrix.target-triple }} -- ${{ steps.cargo-test-args.outputs.args }}
+        run: cargo test --no-fail-fast --workspace
         env:
           RUST_BACKTRACE: full
-          CODEFORCES_USERNAME: ${{ secrets.CODEFORCES_USERNAME }}
-          CODEFORCES_PASSWORD: ${{ secrets.CODEFORCES_PASSWORD }}

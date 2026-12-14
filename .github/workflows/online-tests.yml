@@ -1,0 +1,32 @@
+name: Online tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests accessing AtCoder, Codeforces and yukicoder
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: cargo-test
+        run: |
+          if [ -n "$CODEFORCES_USERNAME" ]; then
+            cargo test --no-fail-fast --workspace -- --include-ignored
+          else
+            cargo test --no-fail-fast --workspace -- --include-ignored --skip contest340
+          fi
+        shell: bash
+        env:
+          RUST_BACKTRACE: full
+          CODEFORCES_USERNAME: ${{ secrets.CODEFORCES_USERNAME }}
+          CODEFORCES_PASSWORD: ${{ secrets.CODEFORCES_PASSWORD }}
