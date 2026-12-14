@@ -136,13 +136,13 @@ impl JudgeOutcome {
         }
 
         fn parse_to_tokens(text: &str, highlight_numbers: bool) -> Vec<Token<'_>> {
-            use nom::IResult;
             use nom::branch::alt;
             use nom::bytes::complete::take_while1;
             use nom::character::complete::char;
             use nom::combinator::recognize;
             use nom::multi::{many0, many1};
             use nom::number::complete::recognize_float;
+            use nom::{IResult, Parser as _};
 
             let (_, tokens) = many0(alt((
                 spc_lf,
@@ -150,7 +150,8 @@ impl JudgeOutcome {
                 tab,
                 other_whitespace_control,
                 highlighted_number_or_plain(highlight_numbers),
-            )))(text)
+            )))
+            .parse(text)
             .unwrap();
 
             return tokens;
@@ -161,12 +162,12 @@ impl JudgeOutcome {
             }
 
             fn cr(input: &str) -> IResult<&str, Token<'_>> {
-                let (rest, target) = recognize(many1(char('\r')))(input)?;
+                let (rest, target) = recognize(many1(char('\r'))).parse(input)?;
                 Ok((rest, Token::Cr(target.len())))
             }
 
             fn tab(input: &str) -> IResult<&str, Token<'_>> {
-                let (rest, target) = recognize(many1(char('\t')))(input)?;
+                let (rest, target) = recognize(many1(char('\t'))).parse(input)?;
                 Ok((rest, Token::Tab(target.len())))
             }
 
