@@ -64,7 +64,7 @@ fn main() -> anyhow::Result<()> {
                 credentials: AtcoderRetrieveFullTestCasesCredentials {
                     dropbox_access_token: match credentials {
                         CredentialsVia::Prompt => {
-                            rpassword::read_password_from_tty(Some("Dropbox access token: "))?
+                            rpassword::prompt_password("Dropbox access token: ")?
                         }
                         CredentialsVia::Env => env::var("DROPBOX_ACCESS_TOKEN")?,
                     },

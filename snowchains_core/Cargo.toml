@@ -13,25 +13,22 @@ categories = ["command-line-utilities"]
 [dependencies]
 anyhow = "1.0.103"
 cookie_store = "0.22.1"
-derive_more = "0.99.17"
-easy-ext = "0.2.6"
+derive_more = { version = "2.1.1", features = ["display", "from"] }
+easy-ext = "1.0.3"
 either = "1.6.1"
 form_urlencoded = "1.0.1"
-fs2 = "0.4.3"
 futures-util = "0.3.19"
 hex = "0.4.3"
 ignore = "0.4.18"
-indexmap = { version = "1.7.0", features = ["serde-1"] }
+indexmap = { version = "2.15.0", features = ["serde"] }
 indicatif = { version = "0.18.6", features = ["improved_unicode"] }
-itertools = "0.10.3"
+itertools = "0.16.0"
 jiff = { version = "1.1.1", features = ["serde"] }
 maplit = "1.0.2"
 nom = "8.0.0"
-num_cpus = "1.13.1"
-once_cell = "1.9.0"
 percent-encoding = "2.1.0"
 prettytable-rs = "0.10.0"
-rand = "0.8.8"
+rand = "0.10.5"
 regex = "1.5.5"
 reqwest = { version = "0.13.5", default-features = false, features = [
     "blocking",
@@ -47,14 +44,14 @@ scraper = "0.29.0"
 serde = { version = "1.0.132", features = ["derive"] }
 serde-saphyr = "3.0.0"
 serde_json = "1.0.157"
-sha2 = "0.9.3"
-strum = { version = "0.20.0", features = ["derive"] }
+sha2 = "0.11.3"
+strum = { version = "0.28.0", features = ["derive"] }
 tempfile = "3.2.0"
 termcolor = "1.1.2"
 tokio = { version = "1.53.3", features = ["fs", "io-util", "process", "rt-multi-thread", "signal", "sync", "time"] }
-unicode-width = "0.1.9"
+unicode-width = "0.2.3"
 url = { version = "2.5.9", features = ["serde"] }
-which = "4.2.2"
+which = "8.0.7"
 camino = { version = "1.0.5", features = ["serde1"] }
 
 [dev-dependencies]
@@ -62,5 +59,5 @@ clap = { version = "4.6.10", features = ["derive"] }
 fwdansi = "1.1.0"
 insta = { version = "1.9.0", features = ["json"] }
 pretty_assertions = "1.4.1"
-rpassword = "5.0.1"
-rprompt = "1.0.5"
+rpassword = "7.5.5"
+rprompt = "2.2.0"

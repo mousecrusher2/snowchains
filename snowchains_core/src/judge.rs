@@ -359,7 +359,7 @@ impl Verdict {
 
 #[derive(Copy, Clone, Debug, derive_more::Display)]
 pub enum WrongAnswerNote {
-    #[display(fmt = "whitespace-separated words matched. try setting `match` to `SplitWhitespace`")]
+    #[display("whitespace-separated words matched. try setting `match` to `SplitWhitespace`")]
     WordsMatched,
 }
 
@@ -477,8 +477,9 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
             ctrl_c_tx.send(err_msg).unwrap();
         });
 
-        let (job_start_tx, mut job_start_rx) = tokio::sync::mpsc::channel(num_cpus::get());
-        for _ in 0..num_cpus::get() {
+        let parallelism = std::thread::available_parallelism().map_or(1, usize::from);
+        let (job_start_tx, mut job_start_rx) = tokio::sync::mpsc::channel(parallelism);
+        for _ in 0..parallelism {
             job_start_tx.send(()).await?;
         }
 

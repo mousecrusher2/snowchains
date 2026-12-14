@@ -1,38 +1,38 @@
 macro_rules! lazy_url {
     ($url:literal $(,)?) => {
-        ::once_cell::sync::Lazy::new(|| $url.parse().unwrap())
+        ::std::sync::LazyLock::new(|| $url.parse().unwrap())
     };
 }
 
 macro_rules! static_url {
     ($url:literal $(,)?) => {{
-        static URL: ::once_cell::sync::Lazy<::url::Url> = lazy_url!($url);
+        static URL: ::std::sync::LazyLock<::url::Url> = lazy_url!($url);
         &*URL
     }};
 }
 
 macro_rules! lazy_selector {
     ($selectors:literal $(,)?) => {
-        ::once_cell::sync::Lazy::new(|| ::scraper::Selector::parse($selectors).unwrap())
+        ::std::sync::LazyLock::new(|| ::scraper::Selector::parse($selectors).unwrap())
     };
 }
 
 macro_rules! static_selector {
     ($selectors:literal $(,)?) => {{
-        static SELECTOR: ::once_cell::sync::Lazy<::scraper::Selector> = lazy_selector!($selectors);
+        static SELECTOR: ::std::sync::LazyLock<::scraper::Selector> = lazy_selector!($selectors);
         &*SELECTOR
     }};
 }
 
 macro_rules! lazy_regex {
     ($regex:literal $(,)?) => {
-        ::once_cell::sync::Lazy::new(|| ::regex::Regex::new($regex).unwrap())
+        ::std::sync::LazyLock::new(|| ::regex::Regex::new($regex).unwrap())
     };
 }
 
 macro_rules! static_regex {
     ($regex:literal $(,)?) => {{
-        static REGEX: ::once_cell::sync::Lazy<::regex::Regex> = lazy_regex!($regex);
+        static REGEX: ::std::sync::LazyLock<::regex::Regex> = lazy_regex!($regex);
         &*REGEX
     }};
 }
@@ -81,7 +81,6 @@ use anyhow::{Context as _, anyhow, bail};
 use cookie_store::CookieStore;
 use derive_more::{Display, From};
 use easy_ext::ext;
-use fs2::FileExt as _;
 use futures_util::StreamExt as _;
 use indexmap::IndexMap;
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
@@ -476,7 +475,7 @@ impl CookieStorage {
                         .with_context(|| format!("Could not open `{}`", path.display()))?;
 
                     new_file
-                        .try_lock_exclusive()
+                        .try_lock()
                         .with_context(|| format!("Could not lock `{}`", path.display()))?;
 
                     Some(new_file)
@@ -872,7 +871,7 @@ impl StatusCodeRange for &'static [u16; 2] {
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Display)]
-#[display(fmt = "{}", inner)]
+#[display("{}", inner)]
 struct CaseConverted<C> {
     inner: String,
     phantom: PhantomData<fn() -> C>,

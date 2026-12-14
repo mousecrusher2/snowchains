@@ -68,7 +68,7 @@ fn main() -> anyhow::Result<()> {
                 credentials: YukicoderRetrieveFullTestCasesCredentials {
                     api_key: match credentials {
                         CredentialsVia::Prompt => {
-                            rpassword::read_password_from_tty(Some("yukicoder API Key: "))?
+                            rpassword::prompt_password("yukicoder API Key: ")?
                         }
                         CredentialsVia::Env => env::var("YUKICODER_API_KEY")?,
                     },

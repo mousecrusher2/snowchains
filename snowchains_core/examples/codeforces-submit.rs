@@ -50,12 +50,12 @@ fn main() -> anyhow::Result<()> {
     } = Opt::parse();
 
     let api_key = match credentials {
-        CredentialsVia::Prompt => rprompt::prompt_reply_stderr("API Key: ")?,
+        CredentialsVia::Prompt => rprompt::prompt_reply("API Key: ")?,
         CredentialsVia::Env => env::var("CODEFORCES_API_KEY")?,
     };
 
     let api_secret = match credentials {
-        CredentialsVia::Prompt => rpassword::read_password_from_tty(Some("API Secret: "))?,
+        CredentialsVia::Prompt => rpassword::prompt_password("API Secret: ")?,
         CredentialsVia::Env => env::var("CODEFORCES_API_SECRET")?,
     };
 
@@ -90,8 +90,8 @@ fn username_and_password(via: CredentialsVia) -> impl FnMut() -> anyhow::Result<
     move || {
         let username_and_password = match via {
             CredentialsVia::Prompt => (
-                rprompt::prompt_reply_stderr("Handle/Email: ")?,
-                rpassword::read_password_from_tty(Some("Password: "))?,
+                rprompt::prompt_reply("Handle/Email: ")?,
+                rpassword::prompt_password("Password: ")?,
             ),
             CredentialsVia::Env => (
                 env::var("CODEFORCES_USERNAME")?,

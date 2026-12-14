@@ -16,12 +16,11 @@ use easy_ext::ext;
 use either::Either;
 use indexmap::indexmap;
 use itertools::Itertools as _;
-use once_cell::sync::Lazy;
 use scraper::{ElementRef, Html, Node};
-use std::{collections::BTreeSet, convert::Infallible, hash::Hash, time::Duration};
+use std::{collections::BTreeSet, convert::Infallible, hash::Hash, sync::LazyLock, time::Duration};
 use url::Url;
 
-static BASE_URL: Lazy<Url> = lazy_url!("https://yukicoder.me");
+static BASE_URL: LazyLock<Url> = lazy_url!("https://yukicoder.me");
 
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub enum Yukicoder {}
@@ -589,12 +588,12 @@ mod api {
     use crate::web::{ResponseExt as _, SessionMut};
     use anyhow::bail;
     use maplit::hashmap;
-    use once_cell::sync::Lazy;
     use reqwest::StatusCode;
     use serde::Deserialize;
+    use std::sync::LazyLock;
     use url::Url;
 
-    static BASE_URL: Lazy<Url> = lazy_url!("https://yukicoder.me/api/v1/");
+    static BASE_URL: LazyLock<Url> = lazy_url!("https://yukicoder.me/api/v1/");
 
     pub(super) trait SessionMutExt: SessionMut {
         /// > Get TestCaseFiles by ProblemId

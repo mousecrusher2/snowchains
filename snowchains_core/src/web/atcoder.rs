@@ -21,7 +21,6 @@ use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use itertools::Itertools as _;
 use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 use maplit::{btreemap, hashmap, hashset};
-use once_cell::sync::Lazy;
 use regex::Regex;
 use reqwest::header;
 use scraper::{ElementRef, Html, Selector};
@@ -36,6 +35,7 @@ use std::{
     ops::Deref,
     path::Path,
     str::FromStr,
+    sync::LazyLock,
     time::Duration,
 };
 use termcolor::{Color, ColorSpec, WriteColor};
@@ -43,7 +43,7 @@ use tokio::runtime::Runtime;
 use unicode_width::UnicodeWidthStr as _;
 use url::Url;
 
-static BASE_URL: Lazy<Url> = lazy_url!("https://atcoder.jp");
+static BASE_URL: LazyLock<Url> = lazy_url!("https://atcoder.jp");
 
 pub fn contest_id_from_url(url: &Url) -> anyhow::Result<String> {
     if url.domain() != Some("atcoder.jp") {
@@ -176,7 +176,7 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder {
                 },
         }) = full
         {
-            static DROPBOX_PATH_PREFIXES: Lazy<HashMap<String, String>> = Lazy::new(|| {
+            static DROPBOX_PATH_PREFIXES: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
                 serde_json::from_str(include_str!("../../resources/dropbox-path-prefixes.json"))
                     .unwrap()
             });
@@ -230,7 +230,7 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder {
                 problem.text_files = in_contents
                     .into_iter()
                     .map(|(name, r#in)| {
-                        let out = out_contents.remove(&name);
+                        let out = out_contents.swap_remove(&name);
                         (name, RetrieveTestCasesOutcomeProblemTextFiles { r#in, out })
                     })
                     .collect();
@@ -1132,7 +1132,7 @@ fn watch_submissions(
 
     return Ok(());
 
-    static JUDGING: Lazy<Regex> = lazy_regex!(r"\A\s*([0-9]{1,3})/([0-9]{1,3})\s*(\S*)\s*\z");
+    static JUDGING: LazyLock<Regex> = lazy_regex!(r"\A\s*([0-9]{1,3})/([0-9]{1,3})\s*(\S*)\s*\z");
 
     fn finish(pb: &ProgressBar, verdict: &Verdict, exec_time: &str, memory: &str) {
         // `exec_time` and `memory` come from the site and become part of the template
@@ -1310,7 +1310,8 @@ impl Verdict {
             }
         };
 
-        static JUDGING: Lazy<Regex> = lazy_regex!(r"\A\s*([0-9]{1,3})/([0-9]{1,3})\s*(\S*)\s*\z");
+        static JUDGING: LazyLock<Regex> =
+            lazy_regex!(r"\A\s*([0-9]{1,3})/([0-9]{1,3})\s*(\S*)\s*\z");
     }
 
     fn color_spec(&self) -> ColorSpec {
@@ -1539,41 +1540,41 @@ impl Html {
             // - https://atcoder.jp/contests/jag2016-domestic/tasks
             // - https://atcoder.jp/contests/chokudai001/tasks/chokudai_001_a
 
-            static IN_JA: Lazy<Regex> = lazy_regex!(r"\A[\s\n]*入力例\s*(\d{1,2})[.\n]*\z");
-            static OUT_JA: Lazy<Regex> = lazy_regex!(r"\A[\s\n]*出力例\s*(\d{1,2})[.\n]*\z");
-            static IN_EN: Lazy<Regex> = lazy_regex!(r"\ASample Input\s?([0-9]{1,2}).*\z");
-            static OUT_EN: Lazy<Regex> = lazy_regex!(r"\ASample Output\s?([0-9]{1,2}).*\z");
+            static IN_JA: LazyLock<Regex> = lazy_regex!(r"\A[\s\n]*入力例\s*(\d{1,2})[.\n]*\z");
+            static OUT_JA: LazyLock<Regex> = lazy_regex!(r"\A[\s\n]*出力例\s*(\d{1,2})[.\n]*\z");
+            static IN_EN: LazyLock<Regex> = lazy_regex!(r"\ASample Input\s?([0-9]{1,2}).*\z");
+            static OUT_EN: LazyLock<Regex> = lazy_regex!(r"\ASample Output\s?([0-9]{1,2}).*\z");
 
             // Each selector is "<headers>, <contents>".
 
             // Current style (Japanese)
-            static P1: Lazy<Selector> = lazy_selector!(
+            static P1: LazyLock<Selector> = lazy_selector!(
                 "span.lang > span.lang-ja > div.part > section > h3, \
                  span.lang > span.lang-ja > div.part > section > pre"
             );
             // Current style (English)
-            static P2: Lazy<Selector> = lazy_selector!(
+            static P2: LazyLock<Selector> = lazy_selector!(
                 "span.lang > span.lang-en > div.part > section > h3, \
                  span.lang>span.lang-en>div.part>section>pre"
             );
             // ARC019..ARC057 \ {ARC019/C, ARC046/D, ARC050, ARC052/{A, C}, ARC053, ARC055},
             // ABC007..ABC040 \ {ABC036}, ATC001, ATC002
-            static P3: Lazy<Selector> =
+            static P3: LazyLock<Selector> =
                 lazy_selector!("div.part > section > h3, div.part > section > pre");
             // ARC002..ARC018, ARC019/C, ABC001..ABC006
-            static P4: Lazy<Selector> =
+            static P4: LazyLock<Selector> =
                 lazy_selector!("div.part > h3,pre, div.part > section > pre");
             // ARC001, dwacon2018-final/{A, B}
-            static P5: Lazy<Selector> = lazy_selector!("h3,pre, section > pre");
+            static P5: LazyLock<Selector> = lazy_selector!("h3,pre, section > pre");
             // ARC046/D, ARC050, ARC052/{A, C}, ARC053, ARC055, ABC036, ABC041
-            static P6: Lazy<Selector> = lazy_selector!("section > h3, section > pre");
+            static P6: LazyLock<Selector> = lazy_selector!("section > h3, section > pre");
             // ABC034
-            static P7: Lazy<Selector> = lazy_selector!(
+            static P7: LazyLock<Selector> = lazy_selector!(
                 "span.lang > span.lang-ja > section > h3, \
                  span.lang > span.lang-ja > section > pre"
             );
             // practice contest (Japanese)
-            static P8: Lazy<Selector> = lazy_selector!(
+            static P8: LazyLock<Selector> = lazy_selector!(
                 "span.lang > span.lang-ja > div.part > h3, \
                  span.lang > span.lang-ja > div.part > section > pre"
             );
@@ -1773,7 +1774,7 @@ impl Html {
 
             let mut submissions = vec![];
 
-            static SELECTOR: Lazy<Selector> = lazy_selector!(
+            static SELECTOR: LazyLock<Selector> = lazy_selector!(
                 "#main-container > div.row > div.col-sm-12 > div.panel-submission
                  > div.table-responsive > table.table > tbody > tr",
             );

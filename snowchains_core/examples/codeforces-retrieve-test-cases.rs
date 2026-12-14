@@ -68,8 +68,8 @@ fn username_and_password(via: CredentialsVia) -> impl FnMut() -> anyhow::Result<
     move || {
         let username_and_password = match via {
             CredentialsVia::Prompt => (
-                rprompt::prompt_reply_stderr("Handle/Email: ")?,
-                rpassword::read_password_from_tty(Some("Password: "))?,
+                rprompt::prompt_reply("Handle/Email: ")?,
+                rpassword::prompt_password("Password: ")?,
             ),
             CredentialsVia::Env => (
                 env::var("CODEFORCES_USERNAME")?,

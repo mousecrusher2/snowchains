@@ -13,12 +13,12 @@ use easy_ext::ext;
 use indexmap::{IndexMap, indexmap};
 use itertools::Itertools as _;
 use maplit::btreemap;
-use once_cell::sync::Lazy;
 use scraper::{ElementRef, Html, Node, Selector};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     convert::Infallible,
     marker::PhantomData,
+    sync::LazyLock,
     time::Duration,
 };
 use url::Url;
@@ -28,7 +28,7 @@ pub fn contest_id_from_url(url: &Url) -> anyhow::Result<u64> {
     Ok(contest_id)
 }
 
-static BASE_URL: Lazy<Url> = lazy_url!("https://codeforces.com");
+static BASE_URL: LazyLock<Url> = lazy_url!("https://codeforces.com");
 
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub enum Codeforces<'closures> {
@@ -644,7 +644,7 @@ impl Html {
 mod api {
     use crate::web::SessionMut;
     use anyhow::anyhow;
-    use rand::Rng as _;
+    use rand::RngExt as _;
     use serde::{
         Deserialize,
         de::{DeserializeOwned, Deserializer, Error as _},
@@ -790,9 +790,9 @@ mod api {
                 .append_pair("time", &time);
 
             let api_sig = {
-                let rand = rand::thread_rng().gen_range(100_000u32..1_000_000);
+                let rand = rand::rng().random_range(100_000u32..1_000_000);
                 let repr = format!("{}{}#{}", rand, &url.as_str()[26..], api_secret);
-                let digest = Sha512::digest(repr.as_ref());
+                let digest = Sha512::digest(repr.as_bytes());
                 format!("{}{}", rand, hex::encode(digest))
             };
 
