@@ -413,7 +413,7 @@ impl CookieStorage {
         let path = path.as_ref();
 
         // Keep the legacy JSON Lines format so that existing cookie files remain loadable.
-        #[allow(deprecated)]
+        #[expect(deprecated)]
         let cookie_store = if path.exists() {
             File::open(path)
                 .map_err(anyhow::Error::from)
@@ -429,7 +429,7 @@ impl CookieStorage {
 
         let on_update = Box::new(move |cookie_store: &CookieStore| -> _ {
             file.overwrite(|file| {
-                #[allow(deprecated)]
+                #[expect(deprecated)]
                 cookie_store.save_json(file).map_err(|e| anyhow!("{}", e))?;
                 Ok(())
             })

@@ -538,7 +538,7 @@ fn participate(
 
     if res.status() == 404 {
         bail!(
-            "The contest `{}` does not exist, or your are not authorized",
+            "The contest `{}` does not exist, or you are not authorized",
             contest,
         );
     }
@@ -1608,9 +1608,7 @@ impl Html {
                         if !["詳細", "Detail"].contains(&text) {
                             return None;
                         }
-                        let mut url = "https://atcoder.jp".parse::<Url>().unwrap();
-                        url.set_path(a.value().attr("href")?);
-                        Some(url)
+                        BASE_URL.join(a.value().attr("href")?).ok()
                     })
                     .next()?;
 

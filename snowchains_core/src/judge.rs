@@ -471,7 +471,7 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
 
         tokio::task::spawn(async move {
             let err_msg = match ctrl_c().await {
-                Ok(()) => "Recieved Ctrl-c".to_owned(),
+                Ok(()) => "Received Ctrl-C".to_owned(),
                 Err(err) => err.to_string(),
             };
             ctrl_c_tx.send(err_msg).unwrap();

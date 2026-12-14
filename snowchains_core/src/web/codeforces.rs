@@ -309,7 +309,7 @@ impl<S: Shell> Exec<Submit<Self, S>> for Codeforces<'_> {
 
             let submission = submissions
                 .first()
-                .with_context(|| "Recieved no submission")?;
+                .with_context(|| "Received no submission")?;
 
             let submission_url = url!("/contest/{}/submission/{}", contest_id, submission.id);
 
@@ -531,11 +531,7 @@ impl Html {
                     return None;
                 }
 
-                let url = "https://codeforces.com"
-                    .parse::<Url>()
-                    .unwrap()
-                    .join(href1)
-                    .ok()?;
+                let url = BASE_URL.join(href1).ok()?;
 
                 Some((index, display, url))
             })
@@ -549,7 +545,8 @@ impl Html {
             .select(static_selector!("#pageContent div.time-limit"))
             .flat_map(|r| r.text())
             .flat_map(|text| {
-                let caps = lazy_regex!(r#"\A([0-9]{1,9})(\.[0-9])? seconds?\z"#).captures(text)?;
+                let caps =
+                    static_regex!(r#"\A([0-9]{1,9})(\.[0-9])? seconds?\z"#).captures(text)?;
                 let secs = caps[1].parse::<u64>().unwrap();
                 let nanos = caps
                     .get(2)
@@ -718,9 +715,7 @@ mod api {
 
     pub(super) trait SessionMutExt: SessionMut {
         fn api_contest_list(&mut self, gym: bool) -> anyhow::Result<Vec<Contest>> {
-            let mut url = "https://codeforces.com/api/contest.list"
-                .parse::<Url>()
-                .unwrap();
+            let mut url = static_url!("https://codeforces.com/api/contest.list").clone();
             url.query_pairs_mut().append_pair("gym", &gym.to_string());
 
             api(self, url)
@@ -735,9 +730,7 @@ mod api {
             room: &str,
             show_unofficial: bool,
         ) -> anyhow::Result<(Contest, Vec<Problem>, Vec<RanklistRow>)> {
-            let mut url = "https://codeforces.com/api/contest.standings"
-                .parse::<Url>()
-                .unwrap();
+            let mut url = static_url!("https://codeforces.com/api/contest.standings").clone();
 
             url.query_pairs_mut()
                 .append_pair("contestId", &contest_id.to_string())
@@ -777,9 +770,7 @@ mod api {
                 .as_secs()
                 .to_string();
 
-            let mut url = "https://codeforces.com/api/contest.status"
-                .parse::<Url>()
-                .unwrap();
+            let mut url = static_url!("https://codeforces.com/api/contest.status").clone();
 
             url.query_pairs_mut()
                 .append_pair("apiKey", api_key)
@@ -791,7 +782,10 @@ mod api {
 
             let api_sig = {
                 let rand = rand::rng().random_range(100_000u32..1_000_000);
-                let repr = format!("{}{}#{}", rand, &url.as_str()[26..], api_secret);
+                // `<rand>/<methodName>?<params>#<secret>` (https://codeforces.com/apiHelp)
+                let method_name = url.path().trim_start_matches("/api/");
+                let params = url.query().unwrap_or_default();
+                let repr = format!("{}/{}?{}#{}", rand, method_name, params, api_secret);
                 let digest = Sha512::digest(repr.as_bytes());
                 format!("{}{}", rand, hex::encode(digest))
             };
