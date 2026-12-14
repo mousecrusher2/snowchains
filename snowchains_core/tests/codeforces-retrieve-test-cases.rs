@@ -1,5 +1,3 @@
-#![cfg(feature = "__test_with_credentials")]
-
 use cookie_store::CookieStore;
 use insta::{assert_debug_snapshot, assert_json_snapshot};
 use reqwest::{Method, StatusCode};
@@ -15,6 +13,7 @@ use std::{
 use url::Url;
 
 #[test]
+#[ignore = "accesses Codeforces and requires `$CODEFORCES_USERNAME` and `$CODEFORCES_PASSWORD`"]
 fn contest340() -> anyhow::Result<()> {
     use anyhow::Context as _;
     use std::env;

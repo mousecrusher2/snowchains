@@ -54,7 +54,7 @@ jobs:
         uses: actions-rs/cargo@v1
         with:
           command: test
-          args: --no-fail-fast --workspace --features snowchains_core/__test_with_credentials
+          args: --no-fail-fast --workspace -- --include-ignored
         env:
           CARGO_INCREMENTAL: '0'
           RUSTFLAGS: '-Zprofile -Ccodegen-units=1 -Cinline-threshold=0 -Clink-dead-code -Coverflow-checks=off'
@@ -119,25 +119,19 @@ jobs:
             ./target
           key: build-${{ matrix.name }}-${{ steps.install-toolchain.outputs.rustc_hash }}-${{ hashFiles('./**/Cargo.*') }}
 
-      - name: cargo-clippy (without `snowchains_core/__test_with_credentials`)
+      - name: cargo-clippy
         uses: actions-rs/cargo@v1
         with:
           command: clippy
           args: --workspace --all-targets --target ${{ matrix.target-triple }} -- -D warnings
 
-      - name: cargo-clippy (with `snowchains_core/__test_with_credentials`)
-        uses: actions-rs/cargo@v1
-        with:
-          command: clippy
-          args: --workspace --all-targets --features snowchains_core/__test_with_credentials --target ${{ matrix.target-triple }} -- -D warnings
-
-      - name: Determine `cargo test` features
-        id: cargo-test-features
+      - name: Determine `cargo test` arguments
+        id: cargo-test-args
         run: |
           if ${{ !!secrets.CODEFORCES_USERNAME }}; then
-            echo '::set-output name=features::--features snowchains_core/__test_with_credentials'
+            echo '::set-output name=args::--include-ignored'
           else
-            echo '::set-output name=features::'
+            echo '::set-output name=args::--include-ignored --skip contest340'
           fi
         shell: bash
 
@@ -145,7 +139,7 @@ jobs:
         uses: actions-rs/cargo@v1
         with:
           command: test
-          args: --no-fail-fast --workspace ${{ steps.cargo-test-features.outputs.features }} --target ${{ matrix.target-triple }}
+          args: --no-fail-fast --workspace --target ${{ matrix.target-triple }} -- ${{ steps.cargo-test-args.outputs.args }}
         env:
           RUST_BACKTRACE: full
           CODEFORCES_USERNAME: ${{ secrets.CODEFORCES_USERNAME }}

@@ -12,11 +12,13 @@ use std::{
 use url::Url;
 
 #[test]
+#[ignore = "accesses yukicoder"]
 fn problem_no_1() -> anyhow::Result<()> {
     test(Target::ProblemNo(1))
 }
 
 #[test]
+#[ignore = "accesses yukicoder"]
 fn contest_281_samples() -> anyhow::Result<()> {
     test(Target::Contest(281))
 }

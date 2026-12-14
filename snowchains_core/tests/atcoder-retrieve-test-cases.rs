@@ -12,41 +12,49 @@ use std::{
 use url::Url;
 
 #[test]
+#[ignore = "accesses AtCoder"]
 fn abc003_samples() -> anyhow::Result<()> {
     test("abc003")
 }
 
 #[test]
+#[ignore = "accesses AtCoder"]
 fn abc007_samples() -> anyhow::Result<()> {
     test("abc007")
 }
 
 #[test]
+#[ignore = "accesses AtCoder"]
 fn abc019_samples() -> anyhow::Result<()> {
     test("abc019")
 }
 
 #[test]
+#[ignore = "accesses AtCoder"]
 fn agc028_samples() -> anyhow::Result<()> {
     test("agc028")
 }
 
 #[test]
+#[ignore = "accesses AtCoder"]
 fn agc044_samples() -> anyhow::Result<()> {
     test("agc044")
 }
 
 #[test]
+#[ignore = "accesses AtCoder"]
 fn agc047_samples() -> anyhow::Result<()> {
     test("agc047")
 }
 
 #[test]
+#[ignore = "accesses AtCoder"]
 fn arc019_samples() -> anyhow::Result<()> {
     test("arc019")
 }
 
 #[test]
+#[ignore = "accesses AtCoder"]
 fn arc021_samples() -> anyhow::Result<()> {
     test("arc021")
 }
