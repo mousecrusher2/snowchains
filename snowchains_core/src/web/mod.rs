@@ -59,10 +59,9 @@ mod yukicoder;
 
 pub use crate::web::{
     atcoder::{
-        Atcoder, AtcoderParticipateTarget, AtcoderRetrieveFullTestCasesCredentials,
-        AtcoderRetrieveLanguagesTarget, AtcoderRetrieveSubmissionSummariesOutcome,
-        AtcoderRetrieveSubmissionSummariesTarget, AtcoderWatchSubmissionsTarget,
-        contest_id_from_url as atcoder_contest_id,
+        Atcoder, AtcoderParticipateTarget, AtcoderRetrieveLanguagesTarget,
+        AtcoderRetrieveSubmissionSummariesOutcome, AtcoderRetrieveSubmissionSummariesTarget,
+        AtcoderWatchSubmissionsTarget, contest_id_from_url as atcoder_contest_id,
     },
     codeforces::{
         Codeforces, CodeforcesLoginCredentials, CodeforcesParticipateCredentials,
@@ -757,13 +756,6 @@ impl<S: Shell> SessionRequestBuilder<'_, S> {
     fn form<T: Serialize + ?Sized>(self, form: &T) -> Self {
         Self {
             inner: self.inner.form(form),
-            ..self
-        }
-    }
-
-    fn json<T: Serialize + ?Sized>(self, json: &T) -> Self {
-        Self {
-            inner: self.inner.json(json),
             ..self
         }
     }

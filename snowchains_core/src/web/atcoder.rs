@@ -6,16 +6,14 @@ use crate::{
     web::{
         AnsiColored, CaseConverted, CookieStorage, Exec, LowerCase, Participate,
         ParticipateOutcome, Platform, ProblemInContest, ProblemsInContest, ResponseExt as _,
-        RetrieveFullTestCases, RetrieveLanguages, RetrieveLanguagesOutcome,
-        RetrieveSubmissionSummaries, RetrieveTestCases, RetrieveTestCasesOutcome,
-        RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest,
-        RetrieveTestCasesOutcomeProblemTextFiles, Session, SessionMut, Shell, Submit,
-        SubmitOutcome, WatchSubmissions,
+        RetrieveLanguages, RetrieveLanguagesOutcome, RetrieveSubmissionSummaries,
+        RetrieveTestCases, RetrieveTestCasesOutcome, RetrieveTestCasesOutcomeProblem,
+        RetrieveTestCasesOutcomeProblemContest, Session, SessionMut, Shell, Submit, SubmitOutcome,
+        WatchSubmissions,
     },
 };
 use anyhow::{Context as _, anyhow, bail};
 use easy_ext::ext;
-use either::Either;
 use indexmap::{IndexMap, indexmap};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use itertools::Itertools as _;
@@ -25,15 +23,12 @@ use regex::Regex;
 use reqwest::header;
 use scraper::{ElementRef, Html, Selector};
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::json;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     convert::Infallible,
     fmt,
     hash::Hash,
-    io, mem,
-    ops::Deref,
-    path::Path,
+    io,
     str::FromStr,
     sync::LazyLock,
     time::Duration,
@@ -77,7 +72,7 @@ impl Platform for Atcoder {
     type RetrieveLanguagesCredentials = ();
     type RetrieveTestCasesTargets = ProblemsInContest;
     type RetrieveTestCasesCredentials = ();
-    type RetrieveFullTestCasesCredentials = AtcoderRetrieveFullTestCasesCredentials;
+    type RetrieveFullTestCasesCredentials = Infallible;
     type RetrieveSubmissionSummariesTarget = AtcoderRetrieveSubmissionSummariesTarget;
     type RetrieveSubmissionSummariesCredentials = ();
     type WatchSubmissionsTarget = AtcoderWatchSubmissionsTarget;
@@ -159,7 +154,7 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder {
         let RetrieveTestCases {
             targets,
             credentials: (),
-            full,
+            full: _,
             cookie_storage,
             timeout,
             shell,
@@ -167,258 +162,7 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder {
 
         let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
 
-        let mut outcome = retrieve_sample_test_cases(&mut sess, &targets)?;
-
-        if let Some(RetrieveFullTestCases {
-            credentials:
-                AtcoderRetrieveFullTestCasesCredentials {
-                    dropbox_access_token,
-                },
-        }) = full
-        {
-            static DROPBOX_PATH_PREFIXES: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
-                serde_json::from_str(include_str!("../../resources/dropbox-path-prefixes.json"))
-                    .unwrap()
-            });
-
-            for problem in &mut outcome.problems {
-                let path_prefix = {
-                    let contest = &problem.contest.as_ref().expect("should be `Some`").id;
-                    DROPBOX_PATH_PREFIXES
-                        .get(contest)
-                        .cloned()
-                        .unwrap_or_else(|| format!("/{}/", contest))
-                };
-
-                let problem_dir = format!("{}{}", path_prefix, problem.index);
-
-                let problem_dir_entries =
-                    list_paths_with_name_filter(&mut sess, &dropbox_access_token, &problem_dir)?;
-
-                let mut list_file_paths = |in_out_dir_file_name: &'static str| -> _ {
-                    if problem_dir_entries.has_folder(in_out_dir_file_name) {
-                        list_paths_with_name_filter(
-                            &mut sess,
-                            &dropbox_access_token,
-                            &format!("{}{}/{}", path_prefix, problem.index, in_out_dir_file_name),
-                        )
-                        .map(|es| es.files())
-                    } else {
-                        Ok(vec![])
-                    }
-                };
-
-                let (in_file_paths, out_file_paths) = match *problem_dir_entries.folder_names() {
-                    ["in", "out"] => (list_file_paths("in")?, list_file_paths("out")?),
-                    ["in"] => (list_file_paths("in")?, vec![]),
-                    ["out"] => (problem_dir_entries.files(), list_file_paths("out")?),
-                    [] => (problem_dir_entries.files(), vec![]),
-                    _ => bail!(
-                        "unexpected format (path-prefix: {:?}, files: {:?}, folders: {:?})",
-                        path_prefix,
-                        problem_dir_entries.files(),
-                        problem_dir_entries.folders(),
-                    ),
-                };
-
-                let mut retrieve_files = |file_paths| -> anyhow::Result<_> {
-                    retrieve_files(&mut sess, &dropbox_access_token, file_paths)
-                };
-                let in_contents = retrieve_files(&in_file_paths)?;
-                let mut out_contents = retrieve_files(&out_file_paths)?;
-
-                problem.text_files = in_contents
-                    .into_iter()
-                    .map(|(name, r#in)| {
-                        let out = out_contents.swap_remove(&name);
-                        (name, RetrieveTestCasesOutcomeProblemTextFiles { r#in, out })
-                    })
-                    .collect();
-            }
-        }
-
-        return Ok(outcome);
-
-        static URL: &str =
-            "https://www.dropbox.com/sh/arnpe0ef5wds8cv/AAAk_SECQ2Nc6SVGii3rHX6Fa?dl=0";
-
-        struct Entries(Vec<Either<String, String>>);
-
-        impl Entries {
-            fn has_folder(&self, name: &str) -> bool {
-                self.0
-                    .iter()
-                    .any(|e| matches!(e, Either::Right(s) if s.rsplit('/').next().unwrap() == name))
-            }
-
-            fn files(&self) -> Vec<String> {
-                self.0
-                    .iter()
-                    .flat_map(|e| e.as_ref().left().cloned())
-                    .collect()
-            }
-
-            fn folders(&self) -> Vec<&str> {
-                self.0
-                    .iter()
-                    .flat_map(|e| e.as_ref().right().map(Deref::deref))
-                    .collect()
-            }
-
-            fn folder_names(&self) -> Vec<&str> {
-                self.0
-                    .iter()
-                    .flat_map(|e| e.as_ref().right().map(Deref::deref))
-                    .map(|p| p.rsplit('/').next().unwrap())
-                    .collect()
-            }
-        }
-
-        fn list_paths_with_name_filter(
-            mut sess: impl SessionMut,
-            access_token: &str,
-            path: &str,
-        ) -> anyhow::Result<Entries> {
-            #[derive(Deserialize)]
-            struct ListFolderResult {
-                entries: Vec<Metadata>,
-                cursor: String,
-                has_more: bool,
-            }
-
-            #[derive(Deserialize)]
-            #[serde(tag = ".tag", rename_all = "snake_case")]
-            enum Metadata {
-                File { name: String },
-                Folder { name: String },
-                Deleted { name: String },
-            }
-
-            impl Metadata {
-                fn is_valid(&self) -> bool {
-                    !(matches!(self, Self::Folder { name } if name == "etc")
-                        || matches!(
-                            self, Self::File { name }
-                            if !(name.is_ascii()
-                                && [
-                                    None,
-                                    Some("txt".as_ref()),
-                                    Some("in".as_ref()),
-                                    Some("out".as_ref()),
-                                ]
-                                .contains(&Path::new(name).extension()))
-                        ))
-                }
-            }
-
-            fn ensure_status_ok(
-                res: reqwest::blocking::Response,
-                err_context: impl FnOnce() -> String,
-            ) -> anyhow::Result<reqwest::blocking::Response> {
-                if res.status() != 200 {
-                    let msg = { res }.text()?;
-                    let msg = if let Ok(msg) = serde_json::from_str::<serde_json::Value>(&msg) {
-                        serde_json::to_string_pretty(&msg).unwrap()
-                    } else {
-                        msg
-                    };
-                    return Err(anyhow!("{}", msg).context(err_context()));
-                }
-                Ok(res)
-            }
-
-            let res = sess
-                .post(static_url!("https://api.dropboxapi.com/2/files/list_folder").clone())
-                .bearer_auth(access_token)
-                .json(&json!({ "shared_link": { "url": URL }, "path": path }))
-                .colorize_status_code(&[200], (), ..)
-                .send()?
-                .ensure_status(&[200, 400, 409])?;
-
-            let res = ensure_status_ok(res, || {
-                format!("could not retrieve file names in `{}`", path)
-            })?;
-
-            let mut output = vec![];
-
-            let mut list_folder_result = res.json::<ListFolderResult>()?;
-            output.extend(mem::take(&mut list_folder_result.entries));
-            while list_folder_result.has_more {
-                debug_assert!(list_folder_result.entries.is_empty());
-
-                let res = sess
-                    .post(
-                        static_url!("https://api.dropboxapi.com/2/files/list_folder/continue")
-                            .clone(),
-                    )
-                    .bearer_auth(access_token)
-                    .json(&json!({ "cursor": &list_folder_result.cursor }))
-                    .colorize_status_code(&[200], (), ..)
-                    .send()?
-                    .ensure_status(&[200, 400, 409])?;
-
-                let res = ensure_status_ok(res, || {
-                    format!(
-                        "could not retrieve file names at cursor `{}`",
-                        list_folder_result.cursor,
-                    )
-                })?;
-
-                list_folder_result = res.json()?;
-                output.extend(mem::take(&mut list_folder_result.entries));
-            }
-
-            output
-                .into_iter()
-                .filter(Metadata::is_valid)
-                .map(|metadata| {
-                    let join = |name: &str| format!("{}/{}", path.trim_end_matches('/'), name);
-                    match metadata {
-                        Metadata::File { name } => Ok(Either::Left(join(&name))),
-                        Metadata::Folder { name } => Ok(Either::Right(join(&name))),
-                        Metadata::Deleted { name } => bail!("deleted: {:?}", name),
-                    }
-                })
-                .collect::<anyhow::Result<_>>()
-                .map(Entries)
-        }
-
-        fn retrieve_files(
-            mut sess: impl SessionMut,
-            access_token: &str,
-            file_paths: &[String],
-        ) -> anyhow::Result<IndexMap<String, String>> {
-            let contents = super::download_with_progress(
-                sess.shell().progress_draw_target(),
-                file_paths
-                    .iter()
-                    .map(|path| {
-                        let req = sess
-                            .async_client()
-                            .post("https://content.dropboxapi.com/2/sharing/get_shared_link_file")
-                            .bearer_auth(access_token)
-                            .header(
-                                "Dropbox-API-Arg",
-                                json!({ "url": URL, "path": path }).to_string(),
-                            );
-                        (path.clone(), req)
-                    })
-                    .collect(),
-            )?;
-
-            return Ok(file_paths.iter().map(file_stem).zip_eq(contents).collect());
-
-            fn file_stem(path: impl AsRef<str>) -> String {
-                path.as_ref()
-                    .rsplit('/')
-                    .next()
-                    .unwrap()
-                    .split('.')
-                    .next()
-                    .unwrap()
-                    .to_owned()
-            }
-        }
+        retrieve_sample_test_cases(&mut sess, &targets)
     }
 }
 
@@ -582,11 +326,6 @@ pub struct AtcoderParticipateTarget {
 #[derive(Debug)]
 pub struct AtcoderRetrieveLanguagesTarget {
     pub contest_and_problem: Option<(String, String)>,
-}
-
-#[derive(Debug)]
-pub struct AtcoderRetrieveFullTestCasesCredentials {
-    pub dropbox_access_token: String,
 }
 
 #[derive(Debug)]
