@@ -159,16 +159,20 @@ impl PlatformKind {
     pub const KEBAB_CASE_VARIANTS: &'static [&'static str] =
         &["atcoder", "codeforces", "yukicoder"];
 
+    /// # Errors
+    ///
+    /// Returns an error if `url` does not belong to any of the supported platforms.
     pub fn from_url(url: &Url) -> anyhow::Result<Self> {
         match url.domain() {
             Some("atcoder.jp") => Ok(Self::Atcoder),
             Some("codeforces.com") => Ok(Self::Codeforces),
             Some("yukicoder.me") => Ok(Self::Yukicoder),
-            Some(_) => bail!("unknown domain: {}", url),
-            None => bail!("missing domain: {}", url),
+            Some(_) => bail!("unknown domain: {url}"),
+            None => bail!("missing domain: {url}"),
         }
     }
 
+    #[must_use]
     pub fn to_kebab_case_str(self) -> &'static str {
         match self {
             Self::Atcoder => "atcoder",
@@ -177,6 +181,7 @@ impl PlatformKind {
         }
     }
 
+    #[must_use]
     pub fn to_pascal_case_str(self) -> &'static str {
         match self {
             Self::Atcoder => "Atcoder",
@@ -188,6 +193,10 @@ impl PlatformKind {
 
 pub trait Exec<A>: Platform {
     type Output;
+    /// # Errors
+    ///
+    /// Returns an error if the operation fails, e.g. on a network error or an
+    /// unexpected response.
     fn exec(args: A) -> anyhow::Result<Self::Output>;
 }
 
@@ -205,6 +214,10 @@ pub enum LoginOutcome {
 }
 
 impl LoginOutcome {
+    /// # Panics
+    ///
+    /// Panics if the serialization fails, which should not happen.
+    #[must_use]
     pub fn to_json(self) -> String {
         serde_json::to_string(&self).expect("should not fail")
     }
@@ -226,10 +239,15 @@ pub enum ParticipateOutcome {
 }
 
 impl ParticipateOutcome {
+    /// # Panics
+    ///
+    /// Panics if the serialization fails, which should not happen.
+    #[must_use]
     pub fn to_json(self) -> String {
         serde_json::to_string(&self).expect("should not fail")
     }
 
+    #[must_use]
     pub fn message(self) -> &'static str {
         match self {
             Self::Success => "Successfully participated.",
@@ -255,10 +273,15 @@ pub struct RetrieveLanguagesOutcome {
 }
 
 impl RetrieveLanguagesOutcome {
+    /// # Panics
+    ///
+    /// Panics if the serialization fails, which should not happen.
+    #[must_use]
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("should not fail")
     }
 
+    #[must_use]
     pub fn to_table(&self) -> impl fmt::Display + use<> {
         let mut table = Table::new();
 
@@ -380,6 +403,10 @@ pub struct SubmitOutcome {
 }
 
 impl SubmitOutcome {
+    /// # Panics
+    ///
+    /// Panics if the serialization fails, which should not happen.
+    #[must_use]
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("should not fail")
     }
@@ -409,37 +436,10 @@ pub struct CookieStorage {
 }
 
 impl CookieStorage {
+    /// # Errors
+    ///
+    /// Returns an error if the existing cookie file cannot be loaded.
     pub fn with_jsonl<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
-        let path = path.as_ref();
-
-        // Keep the legacy JSON Lines format so that existing cookie files remain loadable.
-        #[expect(deprecated)]
-        let cookie_store = if path.exists() {
-            File::open(path)
-                .map_err(anyhow::Error::from)
-                .and_then(|h| {
-                    CookieStore::load_json(BufReader::new(h)).map_err(|e| anyhow!("{}", e))
-                })
-                .with_context(|| format!("Could not load cookies from `{}`", path.display()))?
-        } else {
-            CookieStore::default()
-        };
-
-        let file = LazyLockedFile::new(path);
-
-        let on_update = Box::new(move |cookie_store: &CookieStore| -> _ {
-            file.overwrite(|file| {
-                #[expect(deprecated)]
-                cookie_store.save_json(file).map_err(|e| anyhow!("{}", e))?;
-                Ok(())
-            })
-        });
-
-        return Ok(Self {
-            cookie_store,
-            on_update,
-        });
-
         #[derive(Debug)]
         struct LazyLockedFile {
             path: PathBuf,
@@ -492,6 +492,34 @@ impl CookieStorage {
                     .with_context(|| format!("Could not write `{}`", path.display()))
             }
         }
+
+        let path = path.as_ref();
+
+        // Keep the legacy JSON Lines format so that existing cookie files remain loadable.
+        #[expect(deprecated)]
+        let cookie_store = if path.exists() {
+            File::open(path)
+                .map_err(anyhow::Error::from)
+                .and_then(|h| CookieStore::load_json(BufReader::new(h)).map_err(|e| anyhow!("{e}")))
+                .with_context(|| format!("Could not load cookies from `{}`", path.display()))?
+        } else {
+            CookieStore::default()
+        };
+
+        let file = LazyLockedFile::new(path);
+
+        let on_update = Box::new(move |cookie_store: &CookieStore| -> _ {
+            file.overwrite(|file| {
+                #[expect(deprecated)]
+                cookie_store.save_json(file).map_err(|e| anyhow!("{e}"))?;
+                Ok(())
+            })
+        });
+
+        Ok(Self {
+            cookie_store,
+            on_update,
+        })
     }
 }
 
@@ -500,18 +528,34 @@ pub trait Shell {
         ProgressDrawTarget::hidden()
     }
 
+    /// # Errors
+    ///
+    /// An implementation may return an error if it fails to output. The error aborts
+    /// the operation in progress.
     fn print_ansi(&mut self, _message: &[u8]) -> io::Result<()> {
         Ok(())
     }
 
+    /// # Errors
+    ///
+    /// An implementation may return an error if it fails to output. The error aborts
+    /// the operation in progress.
     fn warn<T: fmt::Display>(&mut self, _message: T) -> io::Result<()> {
         Ok(())
     }
 
+    /// # Errors
+    ///
+    /// An implementation may return an error if it fails to output. The error aborts
+    /// the operation in progress.
     fn on_request(&mut self, _request: &reqwest::blocking::Request) -> io::Result<()> {
         Ok(())
     }
 
+    /// # Errors
+    ///
+    /// An implementation may return an error if it fails to output. The error aborts
+    /// the operation in progress.
     fn on_response(
         &mut self,
         _response: &reqwest::blocking::Response,
@@ -635,16 +679,6 @@ impl<S: Shell> Session<S> {
             }
         }});
 
-        let async_client = client!(reqwest::ClientBuilder::new)?;
-        let blocking_client = client!(reqwest::blocking::ClientBuilder::new)?;
-
-        return Ok(Self {
-            async_client,
-            blocking_client,
-            cookie_storage,
-            shell,
-        });
-
         static USER_AGENT: &str = "snowchains <https://github.com/qryxip/snowchains>";
 
         trait DummyMethod: Sized {
@@ -654,7 +688,18 @@ impl<S: Shell> Session<S> {
         }
 
         impl DummyMethod for reqwest::ClientBuilder {}
+
         impl DummyMethod for reqwest::blocking::ClientBuilder {}
+
+        let async_client = client!(reqwest::ClientBuilder::new)?;
+        let blocking_client = client!(reqwest::blocking::ClientBuilder::new)?;
+
+        Ok(Self {
+            async_client,
+            blocking_client,
+            cookie_storage,
+            shell,
+        })
     }
 }
 
@@ -673,7 +718,7 @@ trait SessionMut: Sized {
         self.cookie_store()
             .into_iter()
             .flat_map(|c| c.get_request_values(url))
-            .map(|(name, value)| format!("{}={}", name, value))
+            .map(|(name, value)| format!("{name}={value}"))
             .join("; ")
     }
 
@@ -814,7 +859,7 @@ impl<S: Shell> SessionRequestBuilder<'_, S> {
         {
             for set_cookie in res.headers().get_all(header::SET_COOKIE) {
                 let set_cookie =
-                    str::from_utf8(set_cookie.as_bytes()).map_err(|e| anyhow!("{}: {}", e, url))?;
+                    str::from_utf8(set_cookie.as_bytes()).map_err(|e| anyhow!("{e}: {url}"))?;
                 let cookie = cookie_store::Cookie::parse(set_cookie, &url)?.into_owned();
                 cookie_store.insert(cookie, &url)?;
             }
@@ -966,6 +1011,15 @@ fn download_with_progress(
     draw_target: ProgressDrawTarget,
     dl_targets: Vec<(String, reqwest::RequestBuilder)>,
 ) -> anyhow::Result<Vec<String>> {
+    fn progress_style(template: &str) -> ProgressStyle {
+        ProgressStyle::default_bar().template(template).unwrap()
+    }
+
+    fn align_left(s: &str, n: usize) -> String {
+        let spaces = n.saturating_sub(s.width());
+        s.chars().chain(itertools::repeat_n(' ', spaces)).collect()
+    }
+
     let rt = Runtime::new()?;
     let mp = MultiProgress::with_draw_target(draw_target);
     let name_width = dl_targets.iter().map(|(s, _)| s.width()).max().unwrap_or(0);
@@ -1012,18 +1066,8 @@ fn download_with_progress(
         .collect::<Vec<_>>();
 
     // wait for every download (= every bar finished), as `MultiProgress::join` did
-    return rt
-        .block_on(futures_util::future::join_all(handles))
+    rt.block_on(futures_util::future::join_all(handles))
         .into_iter()
         .map(|result| String::from_utf8(result??).with_context(|| "Invalid UTF-8 content"))
-        .collect();
-
-    fn progress_style(template: &str) -> ProgressStyle {
-        ProgressStyle::default_bar().template(template).unwrap()
-    }
-
-    fn align_left(s: &str, n: usize) -> String {
-        let spaces = n.saturating_sub(s.width());
-        s.chars().chain(itertools::repeat_n(' ', spaces)).collect()
-    }
+        .collect()
 }

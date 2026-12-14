@@ -25,11 +25,89 @@ pub struct JudgeOutcome {
 }
 
 impl JudgeOutcome {
+    /// # Errors
+    ///
+    /// Returns an error if writing to `wtr` fails.
+    #[expect(clippy::too_many_lines)]
     pub fn print_pretty<W: WriteColor>(
         &self,
         mut wtr: W,
         display_limit: Option<usize>,
     ) -> io::Result<()> {
+        #[derive(Debug)]
+        enum Token<'a> {
+            SpcLf(&'a str),
+            Cr(usize),
+            Tab(usize),
+            OtherWhitespaceControl(&'a str),
+            HighlightedNumber(&'a str),
+            Plain(&'a str),
+        }
+
+        fn parse_to_tokens(text: &str, highlight_numbers: bool) -> Vec<Token<'_>> {
+            use nom::branch::alt;
+            use nom::bytes::complete::take_while1;
+            use nom::character::complete::char;
+            use nom::combinator::recognize;
+            use nom::multi::{many0, many1};
+            use nom::number::complete::recognize_float;
+            use nom::{IResult, Parser as _};
+
+            fn spc_lf(input: &str) -> IResult<&str, Token<'_>> {
+                let (rest, target) = take_while1(|c| [' ', '\n'].contains(&c))(input)?;
+                Ok((rest, Token::SpcLf(target)))
+            }
+
+            fn cr(input: &str) -> IResult<&str, Token<'_>> {
+                let (rest, target) = recognize(many1(char('\r'))).parse(input)?;
+                Ok((rest, Token::Cr(target.len())))
+            }
+
+            fn tab(input: &str) -> IResult<&str, Token<'_>> {
+                let (rest, target) = recognize(many1(char('\t'))).parse(input)?;
+                Ok((rest, Token::Tab(target.len())))
+            }
+
+            fn other_whitespace_control(input: &str) -> IResult<&str, Token<'_>> {
+                let (rest, target) =
+                    take_while1(|c: char| c.is_whitespace() || c.is_control())(input)?;
+                Ok((rest, Token::OtherWhitespaceControl(target)))
+            }
+
+            fn highlighted_number_or_plain(
+                highlight_numbers: bool,
+            ) -> fn(&str) -> IResult<&str, Token<'_>> {
+                fn highlighted_number(input: &str) -> IResult<&str, Token<'_>> {
+                    let (rest, target) = recognize_float(input)?;
+                    Ok((rest, Token::HighlightedNumber(target)))
+                }
+
+                fn plain(input: &str) -> IResult<&str, Token<'_>> {
+                    let (rest, target) =
+                        take_while1(|c: char| !(c.is_whitespace() || c.is_control()))(input)?;
+                    Ok((rest, Token::Plain(target)))
+                }
+
+                if highlight_numbers {
+                    |input| highlighted_number(input).or_else(|_| plain(input))
+                } else {
+                    plain
+                }
+            }
+
+            let (_, tokens) = many0(alt((
+                spc_lf,
+                cr,
+                tab,
+                other_whitespace_control,
+                highlighted_number_or_plain(highlight_numbers),
+            )))
+            .parse(text)
+            .unwrap();
+
+            tokens
+        }
+
         for (i, verdict) in self.verdicts.iter().enumerate() {
             if i > 0 {
                 writeln!(wtr)?;
@@ -50,7 +128,7 @@ impl JudgeOutcome {
             let mut write_text =
                 |header: &str, text: &str, highlight_numbers: bool| -> io::Result<()> {
                     wtr.set_color(color_spec!(Bold, Fg(Color::Magenta)))?;
-                    writeln!(wtr, "{}", header)?;
+                    writeln!(wtr, "{header}")?;
                     wtr.reset()?;
 
                     if text.is_empty() {
@@ -123,83 +201,12 @@ impl JudgeOutcome {
             }
         }
 
-        return wtr.flush();
-
-        #[derive(Debug)]
-        enum Token<'a> {
-            SpcLf(&'a str),
-            Cr(usize),
-            Tab(usize),
-            OtherWhitespaceControl(&'a str),
-            HighlightedNumber(&'a str),
-            Plain(&'a str),
-        }
-
-        fn parse_to_tokens(text: &str, highlight_numbers: bool) -> Vec<Token<'_>> {
-            use nom::branch::alt;
-            use nom::bytes::complete::take_while1;
-            use nom::character::complete::char;
-            use nom::combinator::recognize;
-            use nom::multi::{many0, many1};
-            use nom::number::complete::recognize_float;
-            use nom::{IResult, Parser as _};
-
-            let (_, tokens) = many0(alt((
-                spc_lf,
-                cr,
-                tab,
-                other_whitespace_control,
-                highlighted_number_or_plain(highlight_numbers),
-            )))
-            .parse(text)
-            .unwrap();
-
-            return tokens;
-
-            fn spc_lf(input: &str) -> IResult<&str, Token<'_>> {
-                let (rest, target) = take_while1(|c| [' ', '\n'].contains(&c))(input)?;
-                Ok((rest, Token::SpcLf(target)))
-            }
-
-            fn cr(input: &str) -> IResult<&str, Token<'_>> {
-                let (rest, target) = recognize(many1(char('\r'))).parse(input)?;
-                Ok((rest, Token::Cr(target.len())))
-            }
-
-            fn tab(input: &str) -> IResult<&str, Token<'_>> {
-                let (rest, target) = recognize(many1(char('\t'))).parse(input)?;
-                Ok((rest, Token::Tab(target.len())))
-            }
-
-            fn other_whitespace_control(input: &str) -> IResult<&str, Token<'_>> {
-                let (rest, target) =
-                    take_while1(|c: char| c.is_whitespace() || c.is_control())(input)?;
-                Ok((rest, Token::OtherWhitespaceControl(target)))
-            }
-
-            fn highlighted_number_or_plain(
-                highlight_numbers: bool,
-            ) -> fn(&str) -> IResult<&str, Token<'_>> {
-                return if highlight_numbers {
-                    |input| highlighted_number(input).or_else(|_| plain(input))
-                } else {
-                    plain
-                };
-
-                fn highlighted_number(input: &str) -> IResult<&str, Token<'_>> {
-                    let (rest, target) = recognize_float(input)?;
-                    Ok((rest, Token::HighlightedNumber(target)))
-                }
-
-                fn plain(input: &str) -> IResult<&str, Token<'_>> {
-                    let (rest, target) =
-                        take_while1(|c: char| !(c.is_whitespace() || c.is_control()))(input)?;
-                    Ok((rest, Token::Plain(target)))
-                }
-            }
-        }
+        wtr.flush()
     }
 
+    /// # Errors
+    ///
+    /// Returns an error if any of the verdicts is not `Accepted`.
     pub fn error_on_fail(&self) -> anyhow::Result<()> {
         let fails = self
             .verdicts
@@ -396,19 +403,44 @@ impl CommandExpression {
     }
 }
 
+/// # Errors
+///
+/// Returns an error if the judging cannot be prepared, a test case cannot be run,
+/// or the judging is interrupted by `ctrl_c`.
+///
+/// # Panics
+///
+/// Panics if a task spawned for a test case panics.
+#[expect(clippy::too_many_lines)]
 pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
     draw_target: ProgressDrawTarget,
     ctrl_c: fn() -> C,
     cmd: &CommandExpression,
     test_cases: &[BatchTestCase],
 ) -> anyhow::Result<JudgeOutcome> {
+    fn progress_style(template: impl AsRef<str>) -> ProgressStyle {
+        ProgressStyle::default_spinner()
+            .template(template.as_ref())
+            .unwrap()
+    }
+
+    fn align_left(s: &str, n: usize) -> String {
+        let spaces = n.saturating_sub(s.width());
+        s.chars().chain(itertools::repeat_n(' ', spaces)).collect()
+    }
+
+    fn align_right(s: &str, n: usize) -> String {
+        let spaces = n.saturating_sub(s.width());
+        itertools::repeat_n(' ', spaces).chain(s.chars()).collect()
+    }
+
     let cmd = Arc::new(cmd.clone());
     let num_test_cases = test_cases.len();
 
     let quoted_name_width = test_cases
         .iter()
-        .flat_map(|BatchTestCase { name, .. }| name.as_ref())
-        .map(|s| format!("{:?}", s).width())
+        .filter_map(|BatchTestCase { name, .. }| name.as_ref())
+        .map(|s| format!("{s:?}").width())
         .max()
         .unwrap_or(0);
 
@@ -421,7 +453,7 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
             "bash"
         };
         which::which_in(bash_exe, env::var_os("PATH"), &cmd.cwd)
-            .map_err(|_| anyhow!("`{}` not found", bash_exe))?
+            .map_err(|_| anyhow!("`{bash_exe}` not found"))?
     };
 
     let tempdir = tempfile::Builder::new()
@@ -487,10 +519,10 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
 
         for (i, (test_case, pb)) in targets.into_iter().enumerate() {
             let cmd = cmd.clone();
-            let stdin_path = tempdir_path.join(format!("{}-stdin", i));
-            let actual_stdout_path = tempdir_path.join(format!("{}-actual-stdout", i));
-            let expected_stdout_path = tempdir_path.join(format!("{}-expected-stdout", i));
-            let stderr_path = tempdir_path.join(format!("{}-stderr", i));
+            let stdin_path = tempdir_path.join(format!("{i}-stdin"));
+            let actual_stdout_path = tempdir_path.join(format!("{i}-actual-stdout"));
+            let expected_stdout_path = tempdir_path.join(format!("{i}-expected-stdout"));
+            let stderr_path = tempdir_path.join(format!("{i}-stderr"));
             let bash_exe = bash_exe.clone();
 
             job_start_rx.recv().await;
@@ -565,7 +597,7 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
                         with_ctrl_c!(child.wait().fuse())?
                     };
 
-                    let elapsed = Instant::now() - started;
+                    let elapsed = started.elapsed();
 
                     let stdout = utf8(tokio::fs::read(&actual_stdout_path).await?)?;
                     let stderr = utf8(tokio::fs::read(&stderr_path).await?)?;
@@ -636,7 +668,7 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
                     Err(err) => {
                         tokio::task::block_in_place(|| {
                             pb.set_style(progress_style("{prefix}{msg}"));
-                            pb.finish_with_message(format!("{:?}", err));
+                            pb.finish_with_message(format!("{err:?}"));
                         });
                     }
                 }
@@ -659,23 +691,7 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
 
     let outcome = rt.block_on(outcome)??;
     tempdir.close()?;
-    return Ok(outcome);
-
-    fn progress_style(template: impl AsRef<str>) -> ProgressStyle {
-        ProgressStyle::default_spinner()
-            .template(template.as_ref())
-            .unwrap()
-    }
-
-    fn align_left(s: &str, n: usize) -> String {
-        let spaces = n.saturating_sub(s.width());
-        s.chars().chain(itertools::repeat_n(' ', spaces)).collect()
-    }
-
-    fn align_right(s: &str, n: usize) -> String {
-        let spaces = n.saturating_sub(s.width());
-        itertools::repeat_n(' ', spaces).chain(s.chars()).collect()
-    }
+    Ok(outcome)
 }
 
 async fn check(

@@ -25,81 +25,12 @@ pub enum TestSuite {
 }
 
 impl TestSuite {
+    /// # Panics
+    ///
+    /// Panics if the serialization fails, which should not happen.
+    #[must_use]
+    #[expect(clippy::too_many_lines)]
     pub fn to_yaml_pretty(&self) -> String {
-        return if let Self::Batch(suite) = self {
-            (|| -> _ {
-                let mut yaml = "---\n".to_owned();
-
-                yaml += &key_value("type", "Batch").ok()?;
-                yaml += &key_value(
-                    "timelimit",
-                    serde_saphyr::NullableTilde(suite.timelimit.map(serde_fn::FriendlyDuration)),
-                )
-                .ok()?;
-                yaml += &key_value("match", &suite.r#match).ok()?;
-
-                yaml += if suite.cases.is_empty() {
-                    "\ncases: []\n"
-                } else {
-                    "\ncases:\n"
-                };
-
-                for case in &suite.cases {
-                    let mut part = "".to_owned();
-
-                    if let Some(name) = &case.name {
-                        part += &key_value("name", name).ok()?;
-                    }
-
-                    part += &key_value_in_literal_style("in", &case.r#in).ok()?;
-
-                    if let Some(out) = &case.out {
-                        part += &key_value_in_literal_style("out", out).ok()?;
-                    }
-
-                    if let Some(timelimit) = case.timelimit {
-                        part +=
-                            &key_value("timelimit", serde_fn::FriendlyDuration(timelimit)).ok()?;
-                    }
-
-                    if let Some(r#match) = &case.r#match {
-                        part += &key_value("match", r#match).ok()?;
-                    }
-
-                    for (i, line) in part.lines().enumerate() {
-                        yaml += match i {
-                            0 => "  - ",
-                            _ => "    ",
-                        };
-                        yaml += line;
-                        yaml += "\n";
-                    }
-                }
-
-                if suite.extend.is_empty() {
-                    yaml += "\nextend: []\n";
-                } else {
-                    yaml += "\nextend:\n";
-
-                    for line in to_yaml(&suite.extend).ok()?.lines() {
-                        yaml += "  ";
-                        yaml += line;
-                        yaml += "\n";
-                    }
-                }
-
-                if from_yaml::<Self>(&yaml).ok()? != *self {
-                    return None;
-                }
-
-                Some(Ok(yaml))
-            })()
-            .unwrap_or_else(|| to_yaml(self).map(|yaml| format!("---\n{}", yaml)))
-        } else {
-            to_yaml(self).map(|yaml| format!("---\n{}", yaml))
-        }
-        .unwrap_or_else(|e| panic!("failed to serialize: {}", e));
-
         fn to_yaml(value: &impl Serialize) -> Result<String, serde_saphyr::SerializeError> {
             // quoted strings rather than block scalars, as before; `in` and `out` are written by
             // `key_value_in_literal_style`
@@ -156,6 +87,80 @@ impl TestSuite {
             })()
             .unwrap_or_else(|| key_value(key, value))
         }
+
+        if let Self::Batch(suite) = self {
+            (|| -> _ {
+                let mut yaml = "---\n".to_owned();
+
+                yaml += &key_value("type", "Batch").ok()?;
+                yaml += &key_value(
+                    "timelimit",
+                    serde_saphyr::NullableTilde(suite.timelimit.map(serde_fn::FriendlyDuration)),
+                )
+                .ok()?;
+                yaml += &key_value("match", &suite.r#match).ok()?;
+
+                yaml += if suite.cases.is_empty() {
+                    "\ncases: []\n"
+                } else {
+                    "\ncases:\n"
+                };
+
+                for case in &suite.cases {
+                    let mut part = String::new();
+
+                    if let Some(name) = &case.name {
+                        part += &key_value("name", name).ok()?;
+                    }
+
+                    part += &key_value_in_literal_style("in", &case.r#in).ok()?;
+
+                    if let Some(out) = &case.out {
+                        part += &key_value_in_literal_style("out", out).ok()?;
+                    }
+
+                    if let Some(timelimit) = case.timelimit {
+                        part +=
+                            &key_value("timelimit", serde_fn::FriendlyDuration(timelimit)).ok()?;
+                    }
+
+                    if let Some(r#match) = &case.r#match {
+                        part += &key_value("match", r#match).ok()?;
+                    }
+
+                    for (i, line) in part.lines().enumerate() {
+                        yaml += match i {
+                            0 => "  - ",
+                            _ => "    ",
+                        };
+                        yaml += line;
+                        yaml += "\n";
+                    }
+                }
+
+                if suite.extend.is_empty() {
+                    yaml += "\nextend: []\n";
+                } else {
+                    yaml += "\nextend:\n";
+
+                    for line in to_yaml(&suite.extend).ok()?.lines() {
+                        yaml += "  ";
+                        yaml += line;
+                        yaml += "\n";
+                    }
+                }
+
+                if from_yaml::<Self>(&yaml).ok()? != *self {
+                    return None;
+                }
+
+                Some(Ok(yaml))
+            })()
+            .unwrap_or_else(|| to_yaml(self).map(|yaml| format!("---\n{yaml}")))
+        } else {
+            to_yaml(self).map(|yaml| format!("---\n{yaml}"))
+        }
+        .unwrap_or_else(|e| panic!("failed to serialize: {e}"))
     }
 }
 
@@ -171,6 +176,9 @@ pub struct BatchTestSuite {
 }
 
 impl BatchTestSuite {
+    /// # Errors
+    ///
+    /// Returns an error if the test cases specified in `extend` cannot be loaded.
     pub fn load_test_cases<
         S: Borrow<str> + Eq + Hash,
         F: FnMut(Option<&Url>) -> anyhow::Result<Vec<PartialBatchTestCase>>,
@@ -290,20 +298,20 @@ impl Additional {
 
                             Ok(Some((name, content)))
                         })
-                        .flat_map(Result::transpose)
+                        .filter_map(Result::transpose)
                 };
 
                 for result in walk(OverrideBuilder::new(base).add(r#in)?.build()?) {
                     let (name, content) = result?;
                     let (entry, _) = cases.entry(name.clone()).or_default();
-                    ensure!(entry.is_none(), "Duplicated name: {:?}", name);
+                    ensure!(entry.is_none(), "Duplicated name: {name:?}");
                     *entry = Some(content);
                 }
 
                 for result in walk(OverrideBuilder::new(base).add(out)?.build()?) {
                     let (name, content) = result?;
                     let (_, entry) = cases.entry(name.clone()).or_default();
-                    ensure!(entry.is_none(), "Duplicated name: {:?}", name);
+                    ensure!(entry.is_none(), "Duplicated name: {name:?}");
                     *entry = Some(content);
                 }
 
@@ -312,7 +320,7 @@ impl Additional {
                     .map(|kv| {
                         let (name, r#in, out) = match kv {
                             (_, (None, None)) => unreachable!(),
-                            (name, (None, Some(_))) => bail!("No input file for {:?}", name),
+                            (name, (None, Some(_))) => bail!("No input file for {name:?}"),
                             (name, (Some(r#in), out)) => (name, r#in, out),
                         };
 
@@ -431,7 +439,7 @@ impl ExpectedOutput {
     pub(crate) fn example(&self) -> Option<&str> {
         match self {
             Self::Checker { text, .. } => text.as_deref(),
-            _ => None,
+            Self::Deterministic(_) => None,
         }
     }
 }
@@ -468,8 +476,8 @@ impl DeterministicExpectedOutput {
                 absolute_error,
             } => {
                 let (text, actual) = (text.lines(), actual.lines());
-                let relative_error = relative_error.map(PositiveFinite::get).unwrap_or(0.0);
-                let absolute_error = absolute_error.map(PositiveFinite::get).unwrap_or(0.0);
+                let relative_error = relative_error.map_or(0.0, PositiveFinite::get);
+                let absolute_error = absolute_error.map_or(0.0, PositiveFinite::get);
 
                 text.zip_longest(actual).all(|zip| {
                     if let EitherOrBoth::Both(line1, line2) = zip {
@@ -518,6 +526,7 @@ impl PositiveFinite<f64> {
         }
     }
 
+    #[must_use]
     pub fn get(self) -> f64 {
         self.0
     }
@@ -579,6 +588,7 @@ mod serde_fn {
         use serde::{Deserialize, Deserializer, Serializer};
         use std::sync::Arc;
 
+        #[expect(clippy::ref_option)]
         pub(crate) fn serialize<S>(
             this: &Option<Arc<str>>,
             serializer: S,
@@ -614,7 +624,7 @@ mod tests {
     #[test]
     fn atcoder_abc162_a() {
         test_serialize_deserialize(
-            r#"---
+            r"---
 type: Batch
 timelimit: 2s
 match: Lines
@@ -637,7 +647,7 @@ cases:
       Yes
 
 extend: []
-"#,
+",
             &TestSuite::Batch(BatchTestSuite {
                 timelimit: Some(Duration::from_secs(2)),
                 r#match: Match::Lines,
@@ -669,7 +679,7 @@ extend: []
         );
 
         test_serialize_deserialize(
-            r#"---
+            r"---
 type: Batch
 timelimit: 2s
 match: Lines
@@ -681,7 +691,7 @@ extend:
     path: ./a
     in: /in/*.txt
     out: /out/*.txt
-"#,
+",
             &TestSuite::Batch(BatchTestSuite {
                 timelimit: Some(Duration::from_secs(2)),
                 r#match: Match::Lines,
@@ -700,7 +710,7 @@ extend:
     #[test]
     fn atcoder_abc163_a() {
         test_serialize_deserialize(
-            r#"---
+            r"---
 type: Batch
 timelimit: 2s
 match:
@@ -721,7 +731,7 @@ cases:
       458.67252742410977361942
 
 extend: []
-"#,
+",
             &TestSuite::Batch(BatchTestSuite {
                 timelimit: Some(Duration::from_secs(2)),
                 r#match: Match::Float {

@@ -23,6 +23,9 @@ use std::{
 };
 use url::Url;
 
+/// # Errors
+///
+/// Returns an error if `url` is not a URL of a problem on Codeforces.
 pub fn contest_id_from_url(url: &Url) -> anyhow::Result<u64> {
     let (contest_id, _) = parse_problem_url(url)?;
     Ok(contest_id)
@@ -54,6 +57,10 @@ impl<'closures> Platform for Codeforces<'closures> {
 }
 
 impl Codeforces<'_> {
+    /// # Errors
+    ///
+    /// Returns an error if the operation fails, e.g. on a network error or an
+    /// unexpected response.
     pub fn exec<A>(args: A) -> anyhow::Result<<Self as Exec<A>>::Output>
     where
         Self: Exec<A>,
@@ -219,14 +226,14 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Codeforces<'_> {
                             text_files: indexmap!(),
                         }))
                     })
-                    .flat_map(Result::transpose)
+                    .filter_map(Result::transpose)
                     .collect::<anyhow::Result<Vec<_>>>()?,
             );
 
             if let Some(problem_indices) = problem_indices
                 && !problem_indices.is_empty()
             {
-                bail!("No such problem indices: {:?}", problem_indices);
+                bail!("No such problem indices: {problem_indices:?}");
             }
         }
 
@@ -301,24 +308,22 @@ impl<S: Shell> Exec<Submit<Self, S>> for Codeforces<'_> {
 
         if res.status() == 200 {
             bail!("Submission rejected");
-        } else {
-            let submissions_url = res.location_url()?;
-
-            let submissions =
-                sess.api_contest_status(&api_key, &api_secret, contest_id, &handle, 1, Some(1))?;
-
-            let submission = submissions
-                .first()
-                .with_context(|| "Received no submission")?;
-
-            let submission_url = url!("/contest/{}/submission/{}", contest_id, submission.id);
-
-            Ok(SubmitOutcome {
-                problem_screen_name: None,
-                submission_url,
-                submissions_url,
-            })
         }
+
+        let submissions_url = res.location_url()?;
+
+        let submissions =
+            sess.api_contest_status(&api_key, &api_secret, contest_id, &handle, 1, Some(1))?;
+
+        let submission = submissions
+            .first()
+            .with_context(|| "Received no submission")?;
+
+        Ok(SubmitOutcome {
+            problem_screen_name: None,
+            submission_url: url!("/contest/{}/submission/{}", contest_id, submission.id),
+            submissions_url,
+        })
     }
 }
 
@@ -355,22 +360,18 @@ pub struct CodeforcesSubmitCredentials<'closures> {
 }
 
 fn parse_contest_id(s: &str) -> anyhow::Result<u64> {
-    s.parse().with_context(|| {
-        format!(
-            "A contest ID for Codeforces must be unsigned integer: {:?}",
-            s,
-        )
-    })
+    s.parse()
+        .with_context(|| format!("A contest ID for Codeforces must be unsigned integer: {s:?}"))
 }
 
 fn parse_problem_url(url: &Url) -> anyhow::Result<(u64, String)> {
     if url.domain() != Some("codeforces.com") {
-        bail!("wrong domain. expected `codeforces.com`: {}", url);
+        bail!("wrong domain. expected `codeforces.com`: {url}");
     }
 
     let caps = static_regex!(r"\A/contest/([0-9]{1,5})/problem/(.*)\z")
         .captures(url.path())
-        .with_context(|| format!("`{}` is not a URL for problem in Codeforces", url))?;
+        .with_context(|| format!("`{url}` is not a URL for problem in Codeforces"))?;
 
     let contest_id = caps[1].parse().expect("from `[0-9]{1,5}`");
     let problem_index = caps[2].to_owned();
@@ -381,6 +382,10 @@ fn login(
     mut sess: impl SessionMut,
     mut username_and_password: impl FnMut() -> anyhow::Result<(String, String)>,
 ) -> anyhow::Result<(LoginOutcome, String)> {
+    fn handle(url: &Url) -> &str {
+        url.path_segments().and_then(Iterator::last).unwrap_or("")
+    }
+
     let url = url!("/enter");
 
     let mut res = sess
@@ -394,7 +399,7 @@ fn login(
         return Ok((LoginOutcome::AlreadyLoggedIn, handle));
     }
 
-    return loop {
+    loop {
         let (handle_or_email, password) = username_and_password()?;
 
         let mut payload = res
@@ -418,10 +423,6 @@ fn login(
         }
 
         sess.shell().warn("Failed to login. Try again")?;
-    };
-
-    fn handle(url: &Url) -> &str {
-        url.path_segments().and_then(Iterator::last).unwrap_or("")
     }
 }
 
@@ -436,7 +437,7 @@ fn participate(
         .api_contest_list(is_gym(contest_id))?
         .into_iter()
         .find(|&api::Contest { id, .. }| id == contest_id)
-        .with_context(|| format!("No such contest: `{}`", contest_id))?;
+        .with_context(|| format!("No such contest: `{contest_id}`"))?;
 
     if phase == api::ContestPhase::Finished {
         Ok((ParticipateOutcome::ContestIsFinished, name, handle))
@@ -473,7 +474,7 @@ impl Html {
         let mut values = self
             .select(form)
             .flat_map(|r| r.select(static_selector!("input[type=\"hidden\"]")))
-            .flat_map(|input| {
+            .filter_map(|input| {
                 let input = input.value();
                 let name = input.attr("name")?.to_owned();
                 let value = input.attr("value")?.to_owned();
@@ -489,7 +490,7 @@ impl Html {
             *ftaa = "0".repeat(18);
         }
         if let Some(bfaa) = values.get_mut("bfaa") {
-            *bfaa = "n/a".to_owned();
+            "n/a".clone_into(bfaa);
         }
         Ok(values)
     }
@@ -541,17 +542,29 @@ impl Html {
     }
 
     fn extract_test_cases(&self) -> anyhow::Result<TestSuite> {
+        #[ext]
+        impl ElementRef<'_> {
+            fn fold_text_and_br(&self) -> String {
+                self.children().fold(String::new(), |mut ret, node| {
+                    match node.value() {
+                        Node::Text(t) => ret += t,
+                        Node::Element(e) if e.name() == "br" => ret.push('\n'),
+                        _ => {}
+                    }
+                    ret
+                })
+            }
+        }
+
         let timelimit = self
             .select(static_selector!("#pageContent div.time-limit"))
             .flat_map(|r| r.text())
-            .flat_map(|text| {
-                let caps =
-                    static_regex!(r#"\A([0-9]{1,9})(\.[0-9])? seconds?\z"#).captures(text)?;
+            .filter_map(|text| {
+                let caps = static_regex!(r"\A([0-9]{1,9})(\.[0-9])? seconds?\z").captures(text)?;
                 let secs = caps[1].parse::<u64>().unwrap();
-                let nanos = caps
-                    .get(2)
-                    .map(|s| 100_000_000 * u32::from(s.as_str().as_bytes()[1] - b'0'))
-                    .unwrap_or(0);
+                let nanos = caps.get(2).map_or(0, |s| {
+                    100_000_000 * u32::from(s.as_str().as_bytes()[1] - b'0')
+                });
                 Some(Duration::new(secs, nanos))
             })
             .exactly_one()
@@ -561,7 +574,7 @@ impl Html {
         let input_file_text = self
             .select(static_selector!("#pageContent div.input-file"))
             .flat_map(|r| r.children())
-            .flat_map(|r| match r.value() {
+            .filter_map(|r| match r.value() {
                 Node::Text(t) => Some(&**t),
                 _ => None,
             });
@@ -569,7 +582,7 @@ impl Html {
         let output_file_text = self
             .select(static_selector!("#pageContent div.output-file"))
             .flat_map(|r| r.children())
-            .flat_map(|r| match r.value() {
+            .filter_map(|r| match r.value() {
                 Node::Text(t) => Some(&**t),
                 _ => None,
             });
@@ -614,26 +627,12 @@ impl Html {
             })
             .collect();
 
-        return Ok(TestSuite::Batch(BatchTestSuite {
+        Ok(TestSuite::Batch(BatchTestSuite {
             timelimit: Some(timelimit),
             r#match,
             cases,
             extend: vec![],
-        }));
-
-        #[ext]
-        impl ElementRef<'_> {
-            fn fold_text_and_br(&self) -> String {
-                self.children().fold("".to_owned(), |mut ret, node| {
-                    match node.value() {
-                        Node::Text(t) => ret += t,
-                        Node::Element(e) if e.name() == "br" => ret.push('\n'),
-                        _ => {}
-                    }
-                    ret
-                })
-            }
-        }
+        }))
     }
 }
 
@@ -730,12 +729,19 @@ mod api {
             room: &str,
             show_unofficial: bool,
         ) -> anyhow::Result<(Contest, Vec<Problem>, Vec<RanklistRow>)> {
+            #[derive(Debug, Deserialize)]
+            struct ContestStandings {
+                contest: Contest,
+                problems: Vec<Problem>,
+                rows: Vec<RanklistRow>,
+            }
+
             let mut url = static_url!("https://codeforces.com/api/contest.standings").clone();
 
             url.query_pairs_mut()
                 .append_pair("contestId", &contest_id.to_string())
-                .append_pair("from", &from.map(|n| n.to_string()).unwrap_or_default())
-                .append_pair("count", &count.map(|n| n.to_string()).unwrap_or_default())
+                .append_pair("from", &from.map_or_default(|n| n.to_string()))
+                .append_pair("count", &count.map_or_default(|n| n.to_string()))
                 .append_pair("handles", handles)
                 .append_pair("room", room)
                 .append_pair("showUnofficial", &show_unofficial.to_string());
@@ -746,14 +752,7 @@ mod api {
                 rows,
             } = api(self, url)?;
 
-            return Ok((contest, problems, rows));
-
-            #[derive(Debug, Deserialize)]
-            struct ContestStandings {
-                contest: Contest,
-                problems: Vec<Problem>,
-                rows: Vec<RanklistRow>,
-            }
+            Ok((contest, problems, rows))
         }
 
         fn api_contest_status(
@@ -775,7 +774,7 @@ mod api {
             url.query_pairs_mut()
                 .append_pair("apiKey", api_key)
                 .append_pair("contestId", &contest_id.to_string())
-                .append_pair("count", &count.map(|n| n.to_string()).unwrap_or_default())
+                .append_pair("count", &count.map_or_default(|n| n.to_string()))
                 .append_pair("from", &from.to_string())
                 .append_pair("handle", handle)
                 .append_pair("time", &time);
@@ -785,7 +784,7 @@ mod api {
                 // `<rand>/<methodName>?<params>#<secret>` (https://codeforces.com/apiHelp)
                 let method_name = url.path().trim_start_matches("/api/");
                 let params = url.query().unwrap_or_default();
-                let repr = format!("{}/{}?{}#{}", rand, method_name, params, api_secret);
+                let repr = format!("{rand}/{method_name}?{params}#{api_secret}");
                 let digest = Sha512::digest(repr.as_bytes());
                 format!("{}{}", rand, hex::encode(digest))
             };
@@ -808,16 +807,6 @@ mod api {
     impl<S: SessionMut> SessionMutExt for S {}
 
     fn api<S: SessionMut, T: DeserializeOwned>(mut sess: S, url: Url) -> anyhow::Result<T> {
-        let res = sess.get(url).colorize_status_code(&[200], (), ..).send()?;
-
-        return if res.status() == 200 {
-            let ApiOk(ok) = res.json()?;
-            Ok(ok)
-        } else {
-            let ApiErr(msg) = res.json()?;
-            Err(anyhow!("API error: {:?}", msg))
-        };
-
         struct ApiOk<T: DeserializeOwned>(T);
 
         impl<'de, T: DeserializeOwned> Deserialize<'de> for ApiOk<T> {
@@ -859,6 +848,16 @@ mod api {
                     Err(D::Error::custom("`.status` must be \"FAILED\""))
                 }
             }
+        }
+
+        let res = sess.get(url).colorize_status_code(&[200], (), ..).send()?;
+
+        if res.status() == 200 {
+            let ApiOk(ok) = res.json()?;
+            Ok(ok)
+        } else {
+            let ApiErr(msg) = res.json()?;
+            Err(anyhow!("API error: {msg:?}"))
         }
     }
 }

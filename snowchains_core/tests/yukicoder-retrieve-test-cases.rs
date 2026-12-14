@@ -31,7 +31,7 @@ fn test(target: Target) -> anyhow::Result<()> {
     impl snowchains_core::web::Shell for Shell<'_> {
         fn print_ansi(&mut self, message: &[u8]) -> io::Result<()> {
             fn from_utf8(bytes: impl AsRef<[u8]>) -> io::Result<String> {
-                let mut ret = "".to_owned();
+                let mut ret = String::new();
                 bytes.as_ref().read_to_string(&mut ret)?;
                 Ok(ret)
             }
@@ -90,8 +90,8 @@ fn test(target: Target) -> anyhow::Result<()> {
     })?;
 
     let target = match target {
-        Target::Contest(contest) => format!("contest_{}", contest),
-        Target::ProblemNo(problem_no) => format!("problem_no_{}", problem_no),
+        Target::Contest(contest) => format!("contest_{contest}"),
+        Target::ProblemNo(problem_no) => format!("problem_no_{problem_no}"),
     };
 
     assert_json_snapshot!(format!("{}_samples_outcome", target), outcome);

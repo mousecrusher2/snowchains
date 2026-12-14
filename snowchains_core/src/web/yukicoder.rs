@@ -26,6 +26,10 @@ static BASE_URL: LazyLock<Url> = lazy_url!("https://yukicoder.me");
 pub enum Yukicoder {}
 
 impl Yukicoder {
+    /// # Errors
+    ///
+    /// Returns an error if the operation fails, e.g. on a network error or an
+    /// unexpected response.
     pub fn exec<A>(args: A) -> anyhow::Result<<Self as Exec<A>>::Output>
     where
         Self: Exec<A>,
@@ -67,7 +71,7 @@ impl<S: Shell> Exec<RetrieveLanguages<Self, S>> for Yukicoder {
         let names_by_id = Session::new(timeout, None, shell)?
             .get_available_language()?
             .into_iter()
-            .map(|api::Language { id, name, ver }| (id, format!("{} ({})", name, ver)))
+            .map(|api::Language { id, name, ver }| (id, format!("{name} ({ver})")))
             .collect();
 
         Ok(RetrieveLanguagesOutcome { names_by_id })
@@ -117,7 +121,7 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Yukicoder {
                                 api::Which::In,
                                 file_name,
                             )?;
-                            Ok((format!("in/{}", file_name), req))
+                            Ok((format!("in/{file_name}"), req))
                         })
                         .collect::<Result<_, url::ParseError>>()?,
                 )?;
@@ -136,7 +140,7 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Yukicoder {
                                 api::Which::Out,
                                 file_name,
                             )?;
-                            Ok((format!("out/{}", file_name), req))
+                            Ok((format!("out/{file_name}"), req))
                         })
                         .collect::<Result<_, url::ParseError>>()?,
                 )?;
@@ -187,9 +191,10 @@ impl<S: Shell> Exec<Submit<Self, S>> for Yukicoder {
                 Either::Right(problem_id) => problem_id,
             },
             Either::Right((contest_id, problem_index)) => {
-                let problem_index = match *problem_index.to_ascii_uppercase().into_bytes() {
-                    [problem_index @ b'A'..=b'Z'] => problem_index,
-                    _ => bail!("problem indexes for yukicoder must be `[a-zA-Z]`"),
+                let [problem_index @ b'A'..=b'Z'] =
+                    *problem_index.to_ascii_uppercase().into_bytes()
+                else {
+                    bail!("problem indexes for yukicoder must be `[a-zA-Z]`");
                 };
 
                 let api::Contest {
@@ -205,7 +210,7 @@ impl<S: Shell> Exec<Submit<Self, S>> for Yukicoder {
                     .enumerate()
                     .find(|&(i, _)| i == usize::from(problem_index - b'A'))
                     .with_context(|| {
-                        format!("No such problem in `{}`: `{}`", contest_id, problem_index)
+                        format!("No such problem in `{contest_id}`: `{problem_index}`")
                     })?;
                 problem_id
             }
@@ -223,7 +228,7 @@ impl<S: Shell> Exec<Submit<Self, S>> for Yukicoder {
                 submissions_url: url!("/problems/{}/submissions?my_submission=enabled", problem_id),
             }),
             Err((status_code, message)) => {
-                bail!("Submission rejected: ({}, {:?})", status_code, message);
+                bail!("Submission rejected: ({status_code}, {message:?})");
             }
         }
     }
@@ -248,6 +253,11 @@ pub enum YukicoderSubmitTarget {
 }
 
 impl YukicoderSubmitTarget {
+    /// # Panics
+    ///
+    /// Panics if the URL is invalid, which should not happen since `problem_no` is
+    /// percent-encoded.
+    #[must_use]
     pub fn from_problem_no(problem_no: &str) -> Self {
         Self::Url(
             format!(
@@ -276,26 +286,18 @@ pub struct YukicoderSubmitCredentials {
 }
 
 fn parse_problem_no(s: &str) -> anyhow::Result<u64> {
-    s.parse().with_context(|| {
-        format!(
-            "A problem number for yukicoder must be unsigned integer: {:?}",
-            s,
-        )
-    })
+    s.parse()
+        .with_context(|| format!("A problem number for yukicoder must be unsigned integer: {s:?}"))
 }
 
 fn parse_contest_id(s: &str) -> anyhow::Result<u64> {
-    s.parse().with_context(|| {
-        format!(
-            "A contest ID for yukicoder must be unsigned integer: {:?}",
-            s,
-        )
-    })
+    s.parse()
+        .with_context(|| format!("A contest ID for yukicoder must be unsigned integer: {s:?}"))
 }
 
 fn parse_problem_url(url: &Url) -> anyhow::Result<Either<u64, u64>> {
     if url.domain() != Some("yukicoder.me") {
-        bail!("wrong domain. expected `yukicoder.me`: {}", url);
+        bail!("wrong domain. expected `yukicoder.me`: {url}");
     }
 
     if let Some(caps) = static_regex!(r"\A/problems/no/([0-9]{1,5})\z").captures(url.path()) {
@@ -307,14 +309,32 @@ fn parse_problem_url(url: &Url) -> anyhow::Result<Either<u64, u64>> {
             caps[1].parse().expect("this is from `([0-9]{1,5})`"),
         ))
     } else {
-        bail!("not a URL for a problem in yukicoder: {}", url);
+        bail!("not a URL for a problem in yukicoder: {url}");
     }
 }
 
+#[expect(clippy::too_many_lines)]
 fn retrieve_samples(
     mut sess: impl SessionMut,
     targets: YukicoderRetrieveTestCasesTargets,
 ) -> anyhow::Result<RetrieveTestCasesOutcome> {
+    fn retrieve_samples(
+        mut sess: impl SessionMut,
+        problem_no: u64,
+    ) -> anyhow::Result<(Url, TestSuite)> {
+        let url = url!("/problems/no/{}", problem_no);
+
+        let test_suite = sess
+            .get(url.clone())
+            .colorize_status_code(&[200], (), ..)
+            .send()?
+            .ensure_status(&[200])?
+            .html()?
+            .extract_samples()?;
+
+        Ok((url, test_suite))
+    }
+
     let mut outcome = RetrieveTestCasesOutcome { problems: vec![] };
 
     match targets {
@@ -378,9 +398,7 @@ fn retrieve_samples(
 
             let mut not_found = problem_indexes;
 
-            for (index, problem_id) in problem_id_list.into_iter().enumerate() {
-                let index = char::from(index as u8 + b'A');
-
+            for (index, problem_id) in ('A'..='Z').zip(problem_id_list) {
                 if let Some(not_found) = &mut not_found
                     && !not_found.remove(&index)
                 {
@@ -404,7 +422,7 @@ fn retrieve_samples(
             if let Some(not_found) = not_found
                 && !not_found.is_empty()
             {
-                bail!("No such problem: {:?}", not_found);
+                bail!("No such problem: {not_found:?}");
             }
         }
         YukicoderRetrieveTestCasesTargets::Urls(urls) => {
@@ -433,29 +451,38 @@ fn retrieve_samples(
         }
     }
 
-    return Ok(outcome);
-
-    fn retrieve_samples(
-        mut sess: impl SessionMut,
-        problem_no: u64,
-    ) -> anyhow::Result<(Url, TestSuite)> {
-        let url = url!("/problems/no/{}", problem_no);
-
-        let test_suite = sess
-            .get(url.clone())
-            .colorize_status_code(&[200], (), ..)
-            .send()?
-            .ensure_status(&[200])?
-            .html()?
-            .extract_samples()?;
-
-        Ok((url, test_suite))
-    }
+    Ok(outcome)
 }
 
 #[ext]
 impl Html {
+    #[allow(clippy::too_many_lines)]
     fn extract_samples(&self) -> anyhow::Result<TestSuite> {
+        #[derive(Debug, Clone, Copy, PartialEq)]
+        enum Kind {
+            Regular,
+            Special,
+            Reactive,
+            Floating {
+                relative_error: Option<PositiveFinite<f64>>,
+                absolute_error: Option<PositiveFinite<f64>>,
+            },
+        }
+
+        #[ext]
+        impl ElementRef<'_> {
+            fn fold_text_and_br(&self) -> String {
+                self.children().fold(String::new(), |mut ret, node| {
+                    match node.value() {
+                        Node::Text(t) => ret += t,
+                        Node::Element(e) if e.name() == "br" => ret.push('\n'),
+                        _ => {}
+                    }
+                    ret
+                })
+            }
+        }
+
         let (timelimit, kind) = self
             .select(static_selector!("#content > div"))
             .flat_map(|r| r.text())
@@ -553,32 +580,7 @@ impl Html {
             }),
         };
 
-        return Ok(test_suite);
-
-        #[derive(Debug, Clone, Copy, PartialEq)]
-        enum Kind {
-            Regular,
-            Special,
-            Reactive,
-            Floating {
-                relative_error: Option<PositiveFinite<f64>>,
-                absolute_error: Option<PositiveFinite<f64>>,
-            },
-        }
-
-        #[ext]
-        impl ElementRef<'_> {
-            fn fold_text_and_br(&self) -> String {
-                self.children().fold("".to_owned(), |mut ret, node| {
-                    match node.value() {
-                        Node::Text(t) => ret += t,
-                        Node::Element(e) if e.name() == "br" => ret.push('\n'),
-                        _ => {}
-                    }
-                    ret
-                })
-            }
-        }
+        Ok(test_suite)
     }
 }
 
@@ -605,7 +607,7 @@ mod api {
             problem_id: u64,
             which: Which,
         ) -> anyhow::Result<Vec<String>> {
-            let url = BASE_URL.join(&format!("problems/{}/file/{}", problem_id, which))?;
+            let url = BASE_URL.join(&format!("problems/{problem_id}/file/{which}"))?;
 
             let res = self
                 .get(url)
@@ -630,10 +632,7 @@ mod api {
             which: Which,
             file_name: &str,
         ) -> Result<reqwest::RequestBuilder, url::ParseError> {
-            let url = BASE_URL.join(&format!(
-                "problems/{}/file/{}/{}",
-                problem_id, which, file_name
-            ))?;
+            let url = BASE_URL.join(&format!("problems/{problem_id}/file/{which}/{file_name}"))?;
 
             Ok(self.async_client().get(url).bearer_auth(token))
         }
@@ -642,7 +641,7 @@ mod api {
         ///
         /// > ProblemIdを指定して問題を取得します。APIキーを使うとログイン情報に依存する問題も取得できます
         fn get_problem_by_problem_id(&mut self, problem_id: u64) -> anyhow::Result<Problem> {
-            let url = BASE_URL.join(&format!("problems/{}", problem_id))?;
+            let url = BASE_URL.join(&format!("problems/{problem_id}"))?;
 
             let res = self
                 .get(url)
@@ -660,7 +659,7 @@ mod api {
 
         /// <https://twitter.com/yukicoder/status/1281965396778606593>
         fn get_problem_by_problem_no(&mut self, problem_no: u64) -> anyhow::Result<Problem> {
-            let url = BASE_URL.join(&format!("problems/no/{}", problem_no))?;
+            let url = BASE_URL.join(&format!("problems/no/{problem_no}"))?;
 
             let res = self
                 .get(url)
@@ -692,9 +691,7 @@ mod api {
 
         /// > コンテストIDからコンテスト情報を取得します。
         fn get_contest_by_contest_id(&mut self, contest_id: u64) -> anyhow::Result<Contest> {
-            let url = BASE_URL
-                .join(&format!("contest/id/{}", contest_id))
-                .unwrap();
+            let url = BASE_URL.join(&format!("contest/id/{contest_id}")).unwrap();
 
             let res = self
                 .get(url)
@@ -718,7 +715,7 @@ mod api {
             lang: &str,
             source: &str,
         ) -> anyhow::Result<std::result::Result<u64, (StatusCode, String)>> {
-            let url = BASE_URL.join(&format!("problems/{}/submit", problem_id))?;
+            let url = BASE_URL.join(&format!("problems/{problem_id}/submit"))?;
 
             let res = self
                 .post(url)
@@ -758,6 +755,7 @@ mod api {
     #[serde(rename_all = "PascalCase")]
     pub(super) struct Problem {
         pub(super) no: u64,
+        #[expect(clippy::struct_field_names)]
         pub(super) problem_id: u64,
         pub(super) title: String,
         //author_id: u64,

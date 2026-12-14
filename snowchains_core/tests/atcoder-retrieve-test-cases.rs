@@ -67,7 +67,7 @@ fn test(contest: &str) -> anyhow::Result<()> {
     impl snowchains_core::web::Shell for Shell<'_> {
         fn print_ansi(&mut self, message: &[u8]) -> io::Result<()> {
             fn from_utf8(bytes: impl AsRef<[u8]>) -> io::Result<String> {
-                let mut ret = "".to_owned();
+                let mut ret = String::new();
                 bytes.as_ref().read_to_string(&mut ret)?;
                 Ok(ret)
             }

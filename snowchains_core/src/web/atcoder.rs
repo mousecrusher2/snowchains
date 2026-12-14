@@ -40,9 +40,12 @@ use url::Url;
 
 static BASE_URL: LazyLock<Url> = lazy_url!("https://atcoder.jp");
 
+/// # Errors
+///
+/// Returns an error if `url` is not a URL of a contest on `atcoder.jp`.
 pub fn contest_id_from_url(url: &Url) -> anyhow::Result<String> {
     if url.domain() != Some("atcoder.jp") {
-        bail!("wrong domain. expected `atcoder.jp`: {}", url);
+        bail!("wrong domain. expected `atcoder.jp`: {url}");
     }
 
     static_regex!(r"\A/contests/([a-z0-9_\-]+)/.*\z$")
@@ -55,6 +58,10 @@ pub fn contest_id_from_url(url: &Url) -> anyhow::Result<String> {
 pub enum Atcoder {}
 
 impl Atcoder {
+    /// # Errors
+    ///
+    /// Returns an error if the operation fails, e.g. on a network error or an
+    /// unexpected response.
     pub fn exec<A>(args: A) -> anyhow::Result<<Self as Exec<A>>::Output>
     where
         Self: Exec<A>,
@@ -222,7 +229,7 @@ impl<S: Shell> Exec<Submit<Self, S>> for Atcoder {
                     .extract_task_indexes_and_urls()?
                     .into_iter()
                     .find(|(name, _)| name.eq_ignore_ascii_case(&problem))
-                    .with_context(|| format!("No such problem: `{}`", problem))?;
+                    .with_context(|| format!("No such problem: `{problem}`"))?;
 
                 (contest, url)
             }
@@ -311,8 +318,8 @@ impl<S: Shell> Exec<WatchSubmissions<Self, S>> for Atcoder {
         if any_incomplete {
             watch_submissions(sess, &contest, &summaries)?;
         } else {
-            let content = AnsiColored::new(|w| print_submissions(w, &summaries))?;
-            shell.print_ansi(content.get())?;
+            let table = AnsiColored::new(|w| print_submissions(w, &summaries))?;
+            shell.print_ansi(table.get())?;
         }
         Ok(())
     }
@@ -340,6 +347,10 @@ pub struct AtcoderRetrieveSubmissionSummariesOutcome {
 }
 
 impl AtcoderRetrieveSubmissionSummariesOutcome {
+    /// # Panics
+    ///
+    /// Panics if the serialization fails, which should not happen.
+    #[must_use]
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("should not fail")
     }
@@ -350,6 +361,7 @@ pub struct AtcoderWatchSubmissionsTarget {
     pub contest: String,
 }
 
+#[expect(clippy::too_many_lines)]
 fn retrieve_sample_test_cases(
     mut sess: impl SessionMut,
     targets: &ProblemsInContest,
@@ -383,7 +395,7 @@ fn retrieve_sample_test_cases(
             if let Some(only) = only
                 && !only.is_empty()
             {
-                bail!("No such problems: {:?}", only);
+                bail!("No such problems: {only:?}");
             }
 
             btreemap!(contest => (contest_display_name, indexes_and_urls))
@@ -501,7 +513,7 @@ fn retrieve_sample_test_cases(
 
         for (index, _) in indexes_and_urls {
             sess.shell()
-                .warn(format!("Could not find `{}` in `tasks_print`", index))?;
+                .warn(format!("Could not find `{index}` in `tasks_print`"))?;
         }
     }
 
@@ -537,10 +549,7 @@ fn participate(
         .ensure_status(&[200, 404])?;
 
     if res.status() == 404 {
-        bail!(
-            "The contest `{}` does not exist, or you are not authorized",
-            contest,
-        );
+        bail!("The contest `{contest}` does not exist, or you are not authorized");
     }
 
     let html = res.html()?;
@@ -608,13 +617,19 @@ fn retrieve_submission_summaries(
     contest: &CaseConverted<LowerCase>,
     page: u32,
 ) -> anyhow::Result<(Vec<SubmissionSummary>, u32)> {
+    fn submissions_me(contest: &CaseConverted<LowerCase>, page: u32) -> Url {
+        let mut url = url!("/contests/{}/submissions/me", contest);
+        url.query_pairs_mut().append_pair("page", &page.to_string());
+        url
+    }
+
     let res = sess
         .get(submissions_me(contest, page))
         .colorize_status_code(&[200], &[302], ..)
         .send()?
         .ensure_status(&[200, 302])?;
 
-    return if res.status() == 200 {
+    if res.status() == 200 {
         res
     } else {
         participate(&mut sess, contest, false)?;
@@ -624,13 +639,7 @@ fn retrieve_submission_summaries(
             .ensure_status(&[200])?
     }
     .html()?
-    .extract_submissions();
-
-    fn submissions_me(contest: &CaseConverted<LowerCase>, page: u32) -> Url {
-        let mut url = url!("/contests/{}/submissions/me", contest);
-        url.query_pairs_mut().append_pair("page", &page.to_string());
-        url
-    }
+    .extract_submissions()
 }
 
 fn print_submissions(mut wtr: impl WriteColor, summaries: &[SubmissionSummary]) -> io::Result<()> {
@@ -668,7 +677,7 @@ fn print_submissions(mut wtr: impl WriteColor, summaries: &[SubmissionSummary]) 
             }
             verdict @ Verdict::Judging(..) => {
                 wtr.set_color(&verdict.color_spec())?;
-                write!(wtr, "{}", verdict)?;
+                write!(wtr, "{verdict}")?;
                 wtr.reset()?;
             }
             verdict => {
@@ -691,11 +700,48 @@ fn print_submissions(mut wtr: impl WriteColor, summaries: &[SubmissionSummary]) 
     Ok(())
 }
 
+#[expect(clippy::too_many_lines)]
 fn watch_submissions(
     mut sess: impl SessionMut,
     contest: &CaseConverted<LowerCase>,
     summaries: &[SubmissionSummary],
 ) -> anyhow::Result<()> {
+    static JUDGING: LazyLock<Regex> = lazy_regex!(r"\A\s*([0-9]{1,3})/([0-9]{1,3})\s*(\S*)\s*\z");
+
+    fn finish(pb: &ProgressBar, verdict: &Verdict, exec_time: &str, memory: &str) {
+        // `exec_time` and `memory` come from the site and become part of the template
+        let escape = |s: String| s.replace('{', "{{").replace('}', "}}");
+        pb.set_style(
+            ProgressStyle::default_bar()
+                .template(&format!(
+                    "{{prefix}}{{msg:3{}}} │ {} │ {} │",
+                    verdict.progress_style(),
+                    escape(align_right(exec_time, 8)),
+                    escape(align_right(memory, 10)),
+                ))
+                .unwrap(),
+        );
+        pb.finish_with_message(verdict.to_string());
+    }
+
+    fn style(verdict: &str) -> &'static str {
+        // https://atcoder.jp/contests/arc001/glossary
+
+        match verdict.trim() {
+            "AC" => ".green.bold",
+            "CE" | "RE" | "WA" => ".yellow.bold",
+            "MLE" | "TLE" | "OLE" => ".red.bold",
+            "IE" | "WJ" | "WR" => ".bold",
+            s => {
+                if let Some(caps) = JUDGING.captures(s) {
+                    style(&caps[3])
+                } else {
+                    ""
+                }
+            }
+        }
+    }
+
     let rt = Runtime::new()?;
     let mut handles = vec![];
 
@@ -791,7 +837,7 @@ fn watch_submissions(
                     let VerdictProgressResult { html } = trap!(
                         result
                             .get(&id)
-                            .with_context(|| format!("Not found: `{}`", id))
+                            .with_context(|| format!("Not found: `{id}`"))
                     );
 
                     let text = tokio::task::block_in_place(|| {
@@ -843,7 +889,7 @@ fn watch_submissions(
 
                         let (exec_time, memory) =
                             match *time_and_memory.split(" ms").collect::<Vec<_>>() {
-                                [time, memory] => (format!("{} ms", time), memory),
+                                [time, memory] => (format!("{time} ms"), memory),
                                 _ => trap!(Err(anyhow!("Could not extract information"))),
                             };
 
@@ -869,43 +915,7 @@ fn watch_submissions(
         result??;
     }
 
-    return Ok(());
-
-    static JUDGING: LazyLock<Regex> = lazy_regex!(r"\A\s*([0-9]{1,3})/([0-9]{1,3})\s*(\S*)\s*\z");
-
-    fn finish(pb: &ProgressBar, verdict: &Verdict, exec_time: &str, memory: &str) {
-        // `exec_time` and `memory` come from the site and become part of the template
-        let escape = |s: String| s.replace('{', "{{").replace('}', "}}");
-        pb.set_style(
-            ProgressStyle::default_bar()
-                .template(&format!(
-                    "{{prefix}}{{msg:3{}}} │ {} │ {} │",
-                    verdict.progress_style(),
-                    escape(align_right(exec_time, 8)),
-                    escape(align_right(memory, 10)),
-                ))
-                .unwrap(),
-        );
-        pb.finish_with_message(verdict.to_string());
-    }
-
-    fn style(verdict: &str) -> &'static str {
-        // https://atcoder.jp/contests/arc001/glossary
-
-        match verdict.trim() {
-            "AC" => ".green.bold",
-            "CE" | "RE" | "WA" => ".yellow.bold",
-            "MLE" | "TLE" | "OLE" => ".red.bold",
-            "IE" | "WJ" | "WR" => ".bold",
-            s => {
-                if let Some(caps) = JUDGING.captures(s) {
-                    style(&caps[3])
-                } else {
-                    ""
-                }
-            }
-        }
-    }
+    Ok(())
 }
 
 fn align_left(s: &str, n: usize) -> String {
@@ -962,7 +972,7 @@ static DATETIME_DISPLAY_FORMAT: &str = "%F %T %:z";
 
 #[derive(Debug, Serialize)]
 struct SubmissionSummary {
-    /// Serialized in RFC 3339 with the offset AtCoder gave, e.g. `2020-04-12T21:00:00+09:00`.
+    /// Serialized in RFC 3339 with the offset `AtCoder` gave, e.g. `2020-04-12T21:00:00+09:00`.
     #[serde(serialize_with = "serialize_rfc3339")]
     submission_time: ZonedDateTime,
     task: SubmissionSummaryTask,
@@ -1022,7 +1032,10 @@ enum Verdict {
 
 impl Verdict {
     fn new(s: &str) -> Self {
-        return match s {
+        static JUDGING: LazyLock<Regex> =
+            lazy_regex!(r"\A\s*([0-9]{1,3})/([0-9]{1,3})\s*(\S*)\s*\z");
+
+        match s {
             "AC" => Self::Ac,
             "CE" => Self::Ce,
             "RE" => Self::Re,
@@ -1047,26 +1060,23 @@ impl Verdict {
                     Self::Unknown(s.to_owned())
                 }
             }
-        };
-
-        static JUDGING: LazyLock<Regex> =
-            lazy_regex!(r"\A\s*([0-9]{1,3})/([0-9]{1,3})\s*(\S*)\s*\z");
+        }
     }
 
     fn color_spec(&self) -> ColorSpec {
-        return match self {
+        fn from_fg_and_bold(fg: Option<Color>, bold: bool) -> ColorSpec {
+            let mut spec = ColorSpec::new();
+            spec.set_fg(fg).set_bold(bold);
+            spec
+        }
+
+        match self {
             Self::Ac => from_fg_and_bold(Some(Color::Green), true),
             Self::Ce | Self::Re | Self::Wa => from_fg_and_bold(Some(Color::Yellow), true),
             Self::Mle | Self::Tle | Self::Ole => from_fg_and_bold(Some(Color::Red), true),
             Self::Ie | Self::Wj | Self::Wr => from_fg_and_bold(None, true),
             Self::Judging(_, _, Some(v)) => v.color_spec(),
             Self::Unknown(_) | Self::Judging(_, _, None) => ColorSpec::new(),
-        };
-
-        fn from_fg_and_bold(fg: Option<Color>, bold: bool) -> ColorSpec {
-            let mut spec = ColorSpec::new();
-            spec.set_fg(fg).set_bold(bold);
-            spec
         }
     }
 
@@ -1096,8 +1106,8 @@ impl fmt::Display for Verdict {
             Self::Wj => fmt::Display::fmt("WJ", fmt),
             Self::Wr => fmt::Display::fmt("WR", fmt),
             Self::Unknown(s) => fmt::Display::fmt(s, fmt),
-            Self::Judging(n, d, Some(v)) => write!(fmt, "{}/{} {}", n, d, v),
-            Self::Judging(n, d, None) => write!(fmt, "{}/{}", n, d),
+            Self::Judging(n, d, Some(v)) => write!(fmt, "{n}/{d} {v}"),
+            Self::Judging(n, d, None) => write!(fmt, "{n}/{d}"),
         }
     }
 }
@@ -1177,98 +1187,24 @@ impl Html {
         .with_context(|| "Could not extract task indexes and URLs")
     }
 
+    #[allow(clippy::too_many_lines)]
     fn extract_samples(
         &self,
         is_abc: bool,
     ) -> Vec<anyhow::Result<(String, String, anyhow::Result<TestSuite>)>> {
-        return self
-            .select(static_selector!(
-                "#main-container > div.row div[class=\"col-sm-12\"]",
-            ))
-            .map(|div| {
-                let (index, display_name) = {
-                    let title_with_index = div
-                        .select(static_selector!(":scope > span"))
-                        .flat_map(|r| r.text())
-                        .next()
-                        .with_context(|| "Could not find the title")?;
-
-                    let caps = static_regex!(r"([a-zA-Z0-9]+) - (.+)")
-                        .captures(title_with_index)
-                        .with_context(|| {
-                            format!("Could not parse the title: {:?}", title_with_index)
-                        })?;
-
-                    (caps[1].to_owned(), caps[2].to_owned())
-                };
-
-                let test_suite = (|| {
-                    let timelimit = (!is_abc) // a time limit is not a "specific" integer or string
-                        .then(|| {
-                            div.select(static_selector!(":scope > p"))
-                                .flat_map(|r| r.text())
-                                .flat_map(parse_timelimit)
-                                .exactly_one()
-                                .map_err(|_| "Could not extract the timelimit")
-                        })
-                        .transpose()?;
-
-                    // In `tasks_print`, there are multiple `#task-statement`s.
-                    let samples = div
-                        .select(static_selector!(":scope > div[id=\"task-statement\"]"))
-                        .exactly_one()
-                        .ok()
-                        .and_then(|s| extract_samples(s, is_abc))
-                        .ok_or("Could not extract the sample cases")?;
-
-                    Ok::<_, &str>(if timelimit == Some(Duration::new(0, 0)) {
-                        TestSuite::Unsubmittable
-                    } else if let Samples::Batch(r#match, samples) = samples {
-                        TestSuite::Batch(BatchTestSuite {
-                            timelimit,
-                            r#match,
-                            cases: samples
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, (input, output))| PartialBatchTestCase {
-                                    name: Some(format!("sample{}", i + 1)),
-                                    r#in: input.into(),
-                                    out: Some(output.into()),
-                                    timelimit: None,
-                                    r#match: None,
-                                })
-                                .collect(),
-                            extend: vec![],
-                        })
-                    } else {
-                        TestSuite::Interactive(InteractiveTestSuite { timelimit })
-                    })
-                })()
-                .map_err(|e| anyhow!("{}: {}", index, e));
-
-                Ok((index, display_name, test_suite))
-            })
-            .collect();
-
         fn parse_timelimit(text: &str) -> Option<Duration> {
             let caps =
                 static_regex!(r"\A\D*([0-9]{1,9})(\.[0-9]{1,3})?\s*(m)?sec.*\z").captures(text)?;
-            let (mut b, mut e) = (caps[1].parse::<u64>().unwrap(), 0);
-            if let Some(cap) = caps.get(2) {
-                let n = cap.as_str().len() as u32 - 1;
-                b *= 10u64.pow(n);
-                b += cap.as_str()[1..].parse::<u64>().ok()?;
-                e -= n as i32;
-            }
-            if caps.get(3).is_none() {
-                e += 3;
-            }
-            let timelimit = if e < 0 {
-                b / 10u64.pow(-e as u32)
+            let int_part = caps[1].parse::<u64>().unwrap();
+            let millis = if caps.get(3).is_some() {
+                // Given in milliseconds. The fractional part is truncated.
+                int_part
             } else {
-                b * 10u64.pow(e as u32)
+                // Given in seconds. The fractional part has at most 3 digits.
+                let frac = caps.get(2).map_or("", |m| &m.as_str()[1..]);
+                int_part * 1000 + format!("{frac:0<3}").parse::<u64>().ok()?
             };
-            Some(Duration::from_millis(timelimit))
+            Some(Duration::from_millis(millis))
         }
 
         fn extract_samples(task_statement: ElementRef<'_>, is_abc: bool) -> Option<Samples> {
@@ -1359,8 +1295,7 @@ impl Html {
                 let error = task_statement
                     .select(static_selector!("var"))
                     .flat_map(|r| r.text())
-                    .flat_map(parse_floating_error)
-                    .next();
+                    .find_map(parse_floating_error);
 
                 let relative = task_statement
                     .text()
@@ -1420,7 +1355,7 @@ impl Html {
             for (input, output) in &mut samples {
                 for s in [input, output] {
                     if s == " \n" {
-                        *s = "".to_string();
+                        *s = String::new();
                     }
 
                     if !(s.is_empty() || s.ends_with('\n')) {
@@ -1452,7 +1387,8 @@ impl Html {
                     if s.chars().all(|c| ('０'..='９').contains(&c)) {
                         s.chars()
                             .map(|c| {
-                                char::from((u32::from(c) - u32::from('０') + u32::from('0')) as u8)
+                                char::from_digit(u32::from(c) - u32::from('０'), 10)
+                                    .expect("`c` should be a full-width digit")
                             })
                             .collect::<String>()
                             .parse()
@@ -1474,7 +1410,7 @@ impl Html {
         #[ext]
         impl ElementRef<'_> {
             fn collect_text(&self) -> String {
-                self.text().fold("".to_owned(), |mut r, s| {
+                self.text().fold(String::new(), |mut r, s| {
                     r.push_str(s);
                     r
                 })
@@ -1485,6 +1421,72 @@ impl Html {
             Batch(Match, Vec<(String, String)>),
             Interactive,
         }
+
+        self.select(static_selector!(
+            "#main-container > div.row div[class=\"col-sm-12\"]",
+        ))
+        .map(|div| {
+            let (index, display_name) = {
+                let title_with_index = div
+                    .select(static_selector!(":scope > span"))
+                    .flat_map(|r| r.text())
+                    .next()
+                    .with_context(|| "Could not find the title")?;
+
+                let caps = static_regex!(r"([a-zA-Z0-9]+) - (.+)")
+                    .captures(title_with_index)
+                    .with_context(|| format!("Could not parse the title: {title_with_index:?}"))?;
+
+                (caps[1].to_owned(), caps[2].to_owned())
+            };
+
+            let test_suite = (|| {
+                let timelimit = (!is_abc) // a time limit is not a "specific" integer or string
+                    .then(|| {
+                        div.select(static_selector!(":scope > p"))
+                            .flat_map(|r| r.text())
+                            .filter_map(parse_timelimit)
+                            .exactly_one()
+                            .map_err(|_| "Could not extract the timelimit")
+                    })
+                    .transpose()?;
+
+                // In `tasks_print`, there are multiple `#task-statement`s.
+                let samples = div
+                    .select(static_selector!(":scope > div[id=\"task-statement\"]"))
+                    .exactly_one()
+                    .ok()
+                    .and_then(|s| extract_samples(s, is_abc))
+                    .ok_or("Could not extract the sample cases")?;
+
+                Ok::<_, &str>(if timelimit == Some(Duration::new(0, 0)) {
+                    TestSuite::Unsubmittable
+                } else if let Samples::Batch(r#match, samples) = samples {
+                    TestSuite::Batch(BatchTestSuite {
+                        timelimit,
+                        r#match,
+                        cases: samples
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, (input, output))| PartialBatchTestCase {
+                                name: Some(format!("sample{}", i + 1)),
+                                r#in: input.into(),
+                                out: Some(output.into()),
+                                timelimit: None,
+                                r#match: None,
+                            })
+                            .collect(),
+                        extend: vec![],
+                    })
+                } else {
+                    TestSuite::Interactive(InteractiveTestSuite { timelimit })
+                })
+            })()
+            .map_err(|e| anyhow!("{index}: {e}"));
+
+            Ok((index, display_name, test_suite))
+        })
+        .collect()
     }
 
     fn extract_langs(&self) -> anyhow::Result<IndexMap<String, String>> {
@@ -1500,23 +1502,24 @@ impl Html {
             .with_context(|| "Could not extract the available languages")
     }
 
+    #[allow(clippy::too_many_lines)]
     fn extract_submissions(&self) -> anyhow::Result<(Vec<SubmissionSummary>, u32)> {
         (|| {
+            static SELECTOR: LazyLock<Selector> = lazy_selector!(
+                "#main-container > div.row > div.col-sm-12 > div.panel-submission
+                 > div.table-responsive > table.table > tbody > tr",
+            );
+
             let num_pages = self
                 .select(static_selector!(
                     "#main-container > div.row > div.col-sm-12 > div.text-center > ul > li > a",
                 ))
                 .flat_map(|r| r.text())
-                .flat_map(|t| t.parse::<u32>().ok())
+                .filter_map(|t| t.parse::<u32>().ok())
                 .max()
                 .unwrap_or(1);
 
             let mut submissions = vec![];
-
-            static SELECTOR: LazyLock<Selector> = lazy_selector!(
-                "#main-container > div.row > div.col-sm-12 > div.panel-submission
-                 > div.table-responsive > table.table > tbody > tr",
-            );
 
             for tr in self.select(&SELECTOR) {
                 let submission_time = {
@@ -1546,7 +1549,7 @@ impl Html {
                     SubmissionSummaryUser {
                         name: td
                             .text()
-                            .filter(|s| !s.chars().all(|c| c.is_whitespace()))
+                            .filter(|s| !s.chars().all(char::is_whitespace))
                             .exactly_one()
                             .ok()?
                             .to_owned(),
@@ -1603,14 +1606,13 @@ impl Html {
 
                 let detail = tr
                     .select(static_selector!("td.text-center > a"))
-                    .flat_map(|a| {
+                    .find_map(|a| {
                         let text = a.text().next()?;
                         if !["詳細", "Detail"].contains(&text) {
                             return None;
                         }
                         BASE_URL.join(a.value().attr("href")?).ok()
-                    })
-                    .next()?;
+                    })?;
 
                 submissions.push(SubmissionSummary {
                     submission_time,
@@ -1623,7 +1625,7 @@ impl Html {
                     exec_time,
                     memory,
                     detail,
-                })
+                });
             }
             Some((submissions, num_pages))
         })()

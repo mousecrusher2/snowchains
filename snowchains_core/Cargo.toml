@@ -57,3 +57,7 @@ camino = { version = "1.0.5", features = ["serde1"] }
 [dev-dependencies]
 insta = { version = "1.9.0", features = ["json"] }
 pretty_assertions = "1.4.1"
+
+[lints.clippy]
+pedantic = "warn"
+perf = "warn"
