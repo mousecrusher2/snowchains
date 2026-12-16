@@ -2,11 +2,11 @@
 name = "snowchains_core"
 version = "0.13.3"
 edition = "2024"
+publish = false
 license = "MIT OR Apache-2.0"
 description = "Crate for accessing competitive programming websites and testing your code."
-repository = "https://github.com/qryxip/snowchains"
-documentation = "https://docs.rs/snowchains_core"
-readme = "README.md"
+repository = "https://github.com/mousecrusher2/snowchains"
+readme = "../README.md"
 keywords = ["competitive", "windows"]
 categories = ["command-line-utilities"]
 

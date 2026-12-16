@@ -1,6 +1,5 @@
-//! # Usage
-//!
-//! See `examples`.
+//! Core library for accessing competitive programming platforms, managing test suites, and
+//! judging solutions locally.
 
 #[macro_export]
 macro_rules! color_spec {
