@@ -39,6 +39,8 @@ use url::Url;
 
 static BASE_URL: LazyLock<Url> = lazy_url!("https://atcoder.jp");
 
+/// Extracts the contest identifier (e.g. `"abc162"`) from a contest URL on `atcoder.jp`.
+///
 /// # Errors
 ///
 /// Returns an error if `url` is not a URL of a contest on `atcoder.jp`.
@@ -53,10 +55,16 @@ pub fn contest_id_from_url(url: &Url) -> anyhow::Result<String> {
         .with_context(|| "Could not extract contest ID of the problem")
 }
 
+/// [`Platform`] implementation for `atcoder.jp`.
+///
+/// Operations that require authentication expect session cookies to be present in
+/// [`CookieStorage`]; username/password login is not supported.
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub enum Atcoder {}
 
 impl Atcoder {
+    /// Executes operation `A` against `atcoder.jp`.
+    ///
     /// # Errors
     ///
     /// Returns an error if the operation fails, e.g. on a network error or an
@@ -274,16 +282,21 @@ impl<S: Shell> Exec<WatchSubmissions<Self, S>> for Atcoder {
     }
 }
 
+/// Target contest for [`Participate`] on [`Atcoder`].
 #[derive(Debug)]
 pub struct AtcoderParticipateTarget {
+    /// Contest identifier (e.g. `"abc162"`).
     pub contest: String,
 }
 
+/// Target contest for [`RetrieveSubmissionSummaries`] on [`Atcoder`].
 #[derive(Debug)]
 pub struct AtcoderRetrieveSubmissionSummariesTarget {
+    /// Contest identifier (e.g. `"abc162"`).
     pub contest: String,
 }
 
+/// User submission summaries retrieved from [`Atcoder`].
 #[non_exhaustive]
 #[derive(Debug, Serialize)]
 pub struct AtcoderRetrieveSubmissionSummariesOutcome {
@@ -291,6 +304,8 @@ pub struct AtcoderRetrieveSubmissionSummariesOutcome {
 }
 
 impl AtcoderRetrieveSubmissionSummariesOutcome {
+    /// Serializes the retrieved submission summaries to a JSON string.
+    ///
     /// # Panics
     ///
     /// Panics if the serialization fails, which should not happen.
@@ -300,8 +315,10 @@ impl AtcoderRetrieveSubmissionSummariesOutcome {
     }
 }
 
+/// Target contest for [`WatchSubmissions`] on [`Atcoder`].
 #[derive(Debug)]
 pub struct AtcoderWatchSubmissionsTarget {
+    /// Contest identifier (e.g. `"abc162"`).
     pub contest: String,
 }
 

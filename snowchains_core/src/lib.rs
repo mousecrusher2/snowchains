@@ -1,6 +1,25 @@
 //! Core library for accessing competitive programming platforms, managing test suites, and
 //! judging solutions locally.
 
+/// Constructs a [`termcolor::ColorSpec`] with `reset` disabled and applies the given style
+/// modifiers.
+///
+/// Supported modifiers (separated by commas or whitespace) are `Fg(color)`, `Bg(color)`, `Bold`,
+/// `Italic`, `Underline`, and `Intense`. Evaluates to a `&mut termcolor::ColorSpec` borrowing a
+/// temporary [`termcolor::ColorSpec`], suitable for passing directly to
+/// [`termcolor::WriteColor::set_color`].
+///
+/// # Examples
+///
+/// ```
+/// use snowchains_core::color_spec;
+/// use termcolor::Color;
+///
+/// let spec = color_spec!(Bold, Fg(Color::Green)).clone();
+/// assert!(spec.bold());
+/// assert_eq!(spec.fg(), Some(&Color::Green));
+/// assert!(!spec.reset());
+/// ```
 #[macro_export]
 macro_rules! color_spec {
     ($($tt:tt)*) => {

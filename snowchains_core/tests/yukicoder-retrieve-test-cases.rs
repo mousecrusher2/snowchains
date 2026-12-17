@@ -1,3 +1,5 @@
+//! Snapshot tests for retrieving sample test cases from yukicoder.
+
 use insta::{assert_debug_snapshot, assert_json_snapshot};
 use maplit::btreeset;
 use reqwest::{Method, StatusCode};

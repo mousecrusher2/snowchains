@@ -1,3 +1,5 @@
+//! Snapshot tests for retrieving sample test cases from Codeforces.
+
 use insta::{assert_debug_snapshot, assert_json_snapshot};
 use reqwest::{Method, StatusCode};
 use snowchains_core::web::{

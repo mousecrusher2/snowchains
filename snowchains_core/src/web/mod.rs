@@ -1,3 +1,5 @@
+//! Clients, operations, and data types for interacting with competitive programming platforms.
+
 macro_rules! lazy_url {
     ($url:literal $(,)?) => {
         ::std::sync::LazyLock::new(|| ::url::Url::parse($url).unwrap())
@@ -108,22 +110,38 @@ use tokio::runtime::Runtime;
 use unicode_width::UnicodeWidthStr as _;
 use url::Url;
 
+/// Competitive programming platform and its operation-specific target, credential, and storage
+/// types.
 pub trait Platform: Sized {
+    /// Cookie storage passed to operations on this platform (e.g. [`CookieStorage`] or `()`).
     type CookieStorage;
+    /// Credentials required by [`Login`].
     type LoginCredentials;
+    /// Target contest specification for [`Participate`].
     type ParticipateTarget;
+    /// Credentials required by [`Participate`].
     type ParticipateCredentials;
+    /// Target problem or contest specification for [`RetrieveTestCases`].
     type RetrieveTestCasesTargets;
+    /// Credentials required by [`RetrieveTestCases`] when fetching sample test cases.
     type RetrieveTestCasesCredentials;
+    /// Credentials required by [`RetrieveFullTestCases`] when fetching full test cases.
     type RetrieveFullTestCasesCredentials;
+    /// Target contest specification for [`RetrieveSubmissionSummaries`].
     type RetrieveSubmissionSummariesTarget;
+    /// Credentials required by [`RetrieveSubmissionSummaries`].
     type RetrieveSubmissionSummariesCredentials;
+    /// Target contest specification for [`WatchSubmissions`].
     type WatchSubmissionsTarget;
+    /// Credentials required by [`WatchSubmissions`].
     type WatchSubmissionsCredentials;
+    /// Target problem specification for [`Submit`].
     type SubmitTarget;
+    /// Credentials required by [`Submit`].
     type SubmitCredentials;
 }
 
+/// Identifier for a supported competitive programming platform.
 #[derive(
     EnumString,
     Debug,
@@ -141,15 +159,21 @@ pub trait Platform: Sized {
 #[strum(serialize_all = "lowercase")]
 #[serde(rename_all = "PascalCase")]
 pub enum PlatformKind {
+    /// `atcoder.jp` ([`Atcoder`]).
     Atcoder,
+    /// Codeforces ([`Codeforces`]).
     Codeforces,
+    /// yukicoder ([`Yukicoder`]).
     Yukicoder,
 }
 
 impl PlatformKind {
+    /// Lowercase/kebab-case names of all [`PlatformKind`] variants.
     pub const KEBAB_CASE_VARIANTS: &'static [&'static str] =
         &["atcoder", "codeforces", "yukicoder"];
 
+    /// Infers the platform from the domain of `url`.
+    ///
     /// # Errors
     ///
     /// Returns an error if `url` does not belong to any of the supported platforms.
@@ -163,6 +187,7 @@ impl PlatformKind {
         }
     }
 
+    /// Returns the lowercase/kebab-case string representation of this platform.
     #[must_use]
     pub fn to_kebab_case_str(self) -> &'static str {
         match self {
@@ -173,8 +198,12 @@ impl PlatformKind {
     }
 }
 
+/// Execution of a platform operation `A` (such as [`RetrieveTestCases`] or [`Submit`]).
 pub trait Exec<A>: Platform {
+    /// Output produced when the operation succeeds.
     type Output;
+    /// Executes the operation described by `args`.
+    ///
     /// # Errors
     ///
     /// Returns an error if the operation fails, e.g. on a network error or an
@@ -182,94 +211,152 @@ pub trait Exec<A>: Platform {
     fn exec(args: A) -> anyhow::Result<Self::Output>;
 }
 
+/// Arguments for logging in to a platform `P`.
 pub struct Login<P: Platform, S: Shell> {
+    /// Authentication credentials for the platform.
     pub credentials: P::LoginCredentials,
+    /// Storage used to read and persist session cookies.
     pub cookie_storage: P::CookieStorage,
+    /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
+    /// Shell receiver for warnings and HTTP request/response callbacks.
     pub shell: S,
 }
 
+/// Result of a [`Login`] operation.
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Deserialize, Serialize)]
 pub enum LoginOutcome {
+    /// Logged in using the supplied credentials.
     Success,
+    /// Existing session cookies were already authenticated.
     AlreadyLoggedIn,
 }
 
+/// Arguments for registering participation in a contest on platform `P`.
 pub struct Participate<P: Platform, S: Shell> {
+    /// Contest to register for.
     pub target: P::ParticipateTarget,
+    /// Credentials required to register.
     pub credentials: P::ParticipateCredentials,
+    /// Storage used to read and persist session cookies.
     pub cookie_storage: P::CookieStorage,
+    /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
+    /// Shell receiver for warnings and HTTP request/response callbacks.
     pub shell: S,
 }
 
+/// Result of a [`Participate`] operation.
 #[derive(Debug, Clone, Copy, From, Serialize)]
 pub enum ParticipateOutcome {
+    /// Registered for the contest.
     Success,
+    /// User was already registered for the contest.
     AlreadyParticipated,
+    /// Contest has already finished, so registration was not required.
     ContestIsFinished,
 }
 
+/// Arguments for retrieving sample (and optionally full) test cases from platform `P`.
 pub struct RetrieveTestCases<P: Platform, S: Shell> {
+    /// Problems or contests whose test cases should be retrieved.
     pub targets: P::RetrieveTestCasesTargets,
+    /// Credentials used when retrieving sample test cases.
     pub credentials: P::RetrieveTestCasesCredentials,
+    /// When `Some`, requests full/system test cases in addition to samples (where supported).
     pub full: Option<RetrieveFullTestCases<P>>,
+    /// Storage used to read and persist session cookies.
     pub cookie_storage: P::CookieStorage,
+    /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
+    /// Shell receiver for progress bars, warnings, and HTTP request/response callbacks.
     pub shell: S,
 }
 
+/// Options for retrieving full/system test cases alongside [`RetrieveTestCases`].
 pub struct RetrieveFullTestCases<P: Platform> {
+    /// Credentials authorizing access to full test case files.
     pub credentials: P::RetrieveFullTestCasesCredentials,
 }
 
+/// Retrieved problem metadata and test suites returned by [`RetrieveTestCases`].
 #[non_exhaustive]
 #[derive(Debug, Serialize)]
 pub struct RetrieveTestCasesOutcome {
+    /// Retrieved problems in contest or request order.
     pub problems: Vec<RetrieveTestCasesOutcomeProblem>,
 }
 
+/// Metadata, extracted test suite, and downloaded test case files for a single problem.
 #[non_exhaustive]
 #[derive(Debug, Serialize)]
 pub struct RetrieveTestCasesOutcomeProblem {
+    /// Contest the problem belongs to, if retrieved in a contest context.
     pub contest: Option<RetrieveTestCasesOutcomeProblemContest>,
+    /// Problem index within the contest (e.g. `"A"`) or standalone problem number.
     pub index: String,
+    /// Canonical URL of the problem statement page.
     pub url: Url,
+    /// Platform-internal problem identifier, if applicable.
     pub screen_name: Option<String>,
+    /// Human-readable title of the problem.
     pub display_name: String,
+    /// Extracted sample test suite and judging settings.
     pub test_suite: TestSuite,
+    /// Downloaded full test case files keyed by file name (populated when
+    /// [`RetrieveTestCases::full`] is used).
     pub text_files: IndexMap<String, RetrieveTestCasesOutcomeProblemTextFiles>,
 }
 
+/// Metadata for the contest associated with a [`RetrieveTestCasesOutcomeProblem`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Serialize)]
 pub struct RetrieveTestCasesOutcomeProblemContest {
+    /// Contest identifier used in URLs and commands (e.g. `"abc162"`).
     pub id: String,
+    /// Human-readable contest title.
     pub display_name: String,
+    /// URL of the contest top page.
     pub url: Url,
+    /// URL of the current user's submissions page for this contest.
     pub submissions_url: Url,
 }
 
+/// Arguments for fetching the user's submission summaries on platform `P`.
 pub struct RetrieveSubmissionSummaries<P: Platform, S: Shell> {
+    /// Target contest whose submissions should be listed.
     pub target: P::RetrieveSubmissionSummariesTarget,
+    /// Credentials required to view submissions.
     pub credentials: P::RetrieveSubmissionSummariesCredentials,
+    /// Storage used to read and persist session cookies.
     pub cookie_storage: P::CookieStorage,
+    /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
+    /// Shell receiver for warnings and HTTP request/response callbacks.
     pub shell: S,
 }
 
+/// Input and optional expected output file contents for a single full test case.
 #[derive(Debug, Serialize)]
 pub struct RetrieveTestCasesOutcomeProblemTextFiles {
+    /// Contents of the input file.
     pub r#in: String,
+    /// Contents of the expected output file, if present.
     pub out: Option<String>,
 }
 
+/// Arguments for displaying and live-polling the user's submissions on platform `P`.
 #[derive(Debug, Serialize)]
 pub struct WatchSubmissions<P: Platform, S: Shell> {
+    /// Target contest whose submissions should be watched.
     pub target: P::WatchSubmissionsTarget,
+    /// Credentials required to view submissions.
     pub credentials: P::WatchSubmissionsCredentials,
+    /// Storage used to read and persist session cookies.
     pub cookie_storage: P::CookieStorage,
+    /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
+    /// Shell receiver for progress bars, ANSI output, and HTTP request/response callbacks.
     pub shell: S,
 }
 
@@ -287,43 +374,74 @@ impl AnsiColored {
     }
 }
 
+/// Arguments for submitting solution source code to a problem on platform `P`.
 #[derive(Debug)]
 pub struct Submit<P: Platform, S: Shell> {
+    /// Problem to submit to.
     pub target: P::SubmitTarget,
+    /// Credentials required to submit.
     pub credentials: P::SubmitCredentials,
+    /// Platform-specific language or compiler identifier.
     pub language_id: String,
+    /// Solution source code to submit.
     pub code: String,
+    /// Whether to poll and display submission progress after submitting (where supported).
     pub watch_submission: bool,
+    /// Storage used to read and persist session cookies.
     pub cookie_storage: P::CookieStorage,
+    /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
+    /// Shell receiver for progress bars, warnings, and HTTP request/response callbacks.
     pub shell: S,
 }
 
+/// Metadata returned after a successful [`Submit`] operation.
 #[non_exhaustive]
 #[derive(Debug, Serialize)]
 pub struct SubmitOutcome {
+    /// Platform-internal problem identifier, if available.
     pub problem_screen_name: Option<String>,
+    /// URL of the newly created submission's detail page.
     pub submission_url: Url,
+    /// URL of the user's submissions list page.
     pub submissions_url: Url,
 }
 
+/// Selection of one or more problems on platforms where problems are organized into contests.
 #[derive(Debug, Clone, Ord, Eq, PartialOrd, PartialEq)]
 pub enum ProblemsInContest {
+    /// Problems identified by a contest ID and an optional filter of problem indexes.
     Indexes {
+        /// Contest identifier.
         contest: String,
+        /// Case-insensitive problem indexes to include, or `None` for all problems in the contest.
         problems: Option<BTreeSet<String>>,
     },
+    /// Problems identified directly by their statement URLs.
     Urls {
+        /// Problem URLs to retrieve.
         urls: BTreeSet<Url>,
     },
 }
 
+/// Specification of a single problem within a contest.
 #[derive(Debug, Clone, Ord, Eq, PartialOrd, PartialEq)]
 pub enum ProblemInContest {
-    Index { contest: String, problem: String },
-    Url { url: Url },
+    /// Problem identified by contest ID and problem index.
+    Index {
+        /// Contest identifier.
+        contest: String,
+        /// Case-insensitive problem index within the contest (e.g. `"A"`).
+        problem: String,
+    },
+    /// Problem identified directly by its statement URL.
+    Url {
+        /// Problem URL.
+        url: Url,
+    },
 }
 
+/// Persistent HTTP cookie store backed by an update callback.
 pub struct CookieStorage {
     cookie_store: CookieStore,
     #[expect(clippy::type_complexity)]
@@ -331,6 +449,9 @@ pub struct CookieStorage {
 }
 
 impl CookieStorage {
+    /// Loads cookies from the JSON Lines file at `path` (if it exists) and persists subsequent
+    /// cookie updates back to that file.
+    ///
     /// # Errors
     ///
     /// Returns an error if the existing cookie file cannot be loaded.
@@ -418,11 +539,16 @@ impl CookieStorage {
     }
 }
 
+/// Hooks for reporting progress bars, terminal output, warnings, and HTTP traffic during web
+/// operations.
 pub trait Shell {
+    /// Returns the [`ProgressDrawTarget`] used for progress bars (hidden by default).
     fn progress_draw_target(&self) -> ProgressDrawTarget {
         ProgressDrawTarget::hidden()
     }
 
+    /// Writes pre-formatted ANSI-colored bytes to the user interface.
+    ///
     /// # Errors
     ///
     /// An implementation may return an error if it fails to output. The error aborts
@@ -431,6 +557,8 @@ pub trait Shell {
         Ok(())
     }
 
+    /// Emits a warning message.
+    ///
     /// # Errors
     ///
     /// An implementation may return an error if it fails to output. The error aborts
@@ -439,6 +567,8 @@ pub trait Shell {
         Ok(())
     }
 
+    /// Called immediately before sending an HTTP request.
+    ///
     /// # Errors
     ///
     /// An implementation may return an error if it fails to output. The error aborts
@@ -447,6 +577,8 @@ pub trait Shell {
         Ok(())
     }
 
+    /// Called immediately after receiving an HTTP response.
+    ///
     /// # Errors
     ///
     /// An implementation may return an error if it fails to output. The error aborts
@@ -540,11 +672,16 @@ impl<S: Shell> Shell for &'_ RefCell<S> {
     }
 }
 
+/// Severity classification for an HTTP response status code passed to [`Shell::on_response`].
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq)]
 pub enum StatusCodeColor {
+    /// Expected success status for the operation.
     Ok,
+    /// Non-fatal or recoverable status.
     Warn,
+    /// Unexpected or failing status.
     Error,
+    /// Status code with no explicit classification configured.
     Unknown,
 }
 

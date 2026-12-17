@@ -1,3 +1,5 @@
+//! Test suite definitions, YAML serialization, and test case loading.
+
 use anyhow::{Context as _, bail, ensure};
 use camino::Utf8PathBuf;
 use ignore::{WalkBuilder, overrides::OverrideBuilder};
@@ -16,15 +18,24 @@ use std::{
 };
 use url::Url;
 
+/// Test suite configuration for a competitive programming problem.
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
 #[serde(tag = "type")]
 pub enum TestSuite {
+    /// Standard batch-judged problem where each test case feeds `stdin` and checks `stdout`.
     Batch(BatchTestSuite),
+    /// Interactive (reactive) problem where the solution communicates dynamically with a judge.
     Interactive(InteractiveTestSuite),
+    /// Problem that does not accept source code submissions through standard judging.
     Unsubmittable,
 }
 
 impl TestSuite {
+    /// Serializes this test suite into a human-friendly YAML document.
+    ///
+    /// For [`Self::Batch`], simple multi-line `in` and `out` values are formatted as literal or
+    /// folded YAML block scalars whenever doing so round-trips losslessly.
+    ///
     /// # Panics
     ///
     /// Panics if the serialization fails, which should not happen.
@@ -164,21 +175,33 @@ impl TestSuite {
     }
 }
 
+/// Test suite definition for a batch-judged problem.
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
 pub struct BatchTestSuite {
+    /// Default execution time limit applied to test cases that do not specify their own.
     #[serde(default, with = "serde_fn::option_duration")]
     pub timelimit: Option<Duration>,
+    /// Default output comparison strategy applied to test cases that do not specify their own.
     pub r#match: Match,
+    /// Inline test cases (typically sample cases extracted from a problem statement).
     #[serde(default)]
     pub cases: Vec<PartialBatchTestCase>,
+    /// External sources of additional test cases merged when loading the suite.
     #[serde(default)]
     pub extend: Vec<Additional>,
 }
 
 impl BatchTestSuite {
+    /// Loads inline and extended test cases, optionally filtering named cases by `names`, and
+    /// applies suite-level defaults to produce [`BatchTestCase`]s.
+    ///
+    /// Relative paths in [`Additional::Text`] entries are resolved against `parent_dir`, and
+    /// [`Additional::SystemTestCases`] entries are loaded via `prepare_system_test_cases`.
+    ///
     /// # Errors
     ///
-    /// Returns an error if the test cases specified in `extend` cannot be loaded.
+    /// Returns an error if the test cases specified in `extend` cannot be loaded or if `names`
+    /// contains a test case name that does not exist.
     pub fn load_test_cases<
         S: Borrow<str> + Eq + Hash,
         F: FnMut(Option<&Url>) -> anyhow::Result<Vec<PartialBatchTestCase>>,
@@ -217,35 +240,51 @@ impl BatchTestSuite {
     }
 }
 
+/// Raw batch test case definition before suite-level defaults are resolved.
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct PartialBatchTestCase {
+    /// Optional identifier for the test case (e.g. `"Sample 1"`).
     pub name: Option<String>,
+    /// Input data fed to the program's standard input.
     #[serde(with = "serde_fn::arc_str")]
     pub r#in: Arc<str>,
+    /// Expected standard output, or `None` if any output is accepted (or checked externally).
     #[serde(default, with = "serde_fn::option_arc_str")]
     pub out: Option<Arc<str>>,
+    /// Per-case time limit override; falls back to [`BatchTestSuite::timelimit`] when `None`.
     #[serde(default, with = "serde_fn::option_duration")]
     pub timelimit: Option<Duration>,
+    /// Per-case output comparison override; falls back to `BatchTestSuite::match` when `None`.
     pub r#match: Option<Match>,
 }
 
+/// Source of extra test cases referenced from [`BatchTestSuite::extend`].
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
 #[serde(tag = "type")]
 pub enum Additional {
+    /// Test cases loaded from text files on disk matched by globs and paired by file stem.
     Text {
+        /// Base directory path (resolved relative to `parent_dir` when loading).
         path: Utf8PathBuf,
+        /// Gitignore-style glob pattern matching input files under `path`.
         r#in: String,
+        /// Gitignore-style glob pattern matching expected output files under `path`.
         out: String,
+        /// Optional time limit override applied to test cases loaded from this source.
         #[serde(
             default,
             with = "serde_fn::option_duration",
             skip_serializing_if = "Option::is_none"
         )]
         timelimit: Option<Duration>,
+        /// Optional output comparison override applied to test cases loaded from this source.
         #[serde(skip_serializing_if = "Option::is_none")]
         r#match: Option<Match>,
     },
+    /// System test cases retrieved through the callback passed to
+    /// [`BatchTestSuite::load_test_cases`].
     SystemTestCases {
+        /// Optional problem URL identifying which system test cases to prepare.
         #[serde(skip_serializing_if = "Option::is_none")]
         problem: Option<Url>,
     },
@@ -339,32 +378,51 @@ impl Additional {
     }
 }
 
+/// Strategy used to compare actual program output against expected output.
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 pub enum Match {
+    /// Requires the entire standard output string to match the expected text exactly.
     Exact,
+    /// Compares whitespace-separated tokens sequentially, ignoring differences in whitespace.
     SplitWhitespace,
+    /// Compares output line by line via [`str::lines`], ignoring `\n` vs `\r\n` and a trailing
+    /// newline.
     Lines,
+    /// Compares whitespace-separated tokens on each line, accepting floating-point values within
+    /// the configured tolerances and requiring exact equality for non-numeric tokens.
     Float {
+        /// Maximum allowed relative error (`|(expected - actual) / actual|`); defaults to `0.0`
+        /// when `None`.
         relative_error: Option<PositiveFinite<f64>>,
+        /// Maximum allowed absolute error (`|expected - actual|`); defaults to `0.0` when `None`.
         absolute_error: Option<PositiveFinite<f64>>,
     },
+    /// Validates output by invoking an external shell command with `INPUT`, `ACTUAL_OUTPUT`, and
+    /// (when expected text is present) `EXPECTED_OUTPUT` environment variables set to file paths.
     Checker {
+        /// Command string executed by `shell`.
         cmd: String,
+        /// Shell interpreter used to run `cmd`.
         shell: CheckerShell,
     },
 }
 
+/// Shell interpreter used to execute a [`Match::Checker`] command.
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord)]
 pub enum CheckerShell {
+    /// Executes the checker command with `bash -c`.
     Bash,
 }
 
+/// Test suite definition for an interactive (reactive) problem.
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
 pub struct InteractiveTestSuite {
+    /// Execution time limit for the solution, if known.
     #[serde(default, with = "serde_fn::option_duration")]
     pub timelimit: Option<Duration>,
 }
 
+/// Resolved batch test case ready to be executed by [`crate::judge::judge`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatchTestCase {
     pub(crate) name: Option<String>,
@@ -513,6 +571,7 @@ impl DeterministicExpectedOutput {
     }
 }
 
+/// Finite floating-point value with a positive sign bit, used for floating-point error tolerances.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct PositiveFinite<F>(F);

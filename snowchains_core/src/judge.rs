@@ -1,3 +1,5 @@
+//! Local solution execution and output judging against batch test cases.
+
 use crate::testsuite::{BatchTestCase, CheckerShell, ExpectedOutput};
 use anyhow::{anyhow, bail};
 use futures_util::{FutureExt as _, select};
@@ -17,12 +19,19 @@ use termcolor::{Color, WriteColor};
 use tokio::io::AsyncWriteExt as _;
 use unicode_width::UnicodeWidthStr as _;
 
+/// Aggregated verdicts produced by [`judge`] for a sequence of test cases.
 #[derive(Debug, Clone)]
 pub struct JudgeOutcome {
     verdicts: Vec<Verdict>,
 }
 
 impl JudgeOutcome {
+    /// Writes a human-readable, colorized report of all test case verdicts and I/O streams to
+    /// `wtr`.
+    ///
+    /// When `display_limit` is `Some(limit)`, any stream larger than `limit` bytes is summarized
+    /// by its byte length instead of being printed in full.
+    ///
     /// # Errors
     ///
     /// Returns an error if writing to `wtr` fails.
@@ -202,6 +211,8 @@ impl JudgeOutcome {
         wtr.flush()
     }
 
+    /// Checks that every test case in this outcome received an `Accepted` verdict.
+    ///
     /// # Errors
     ///
     /// Returns an error if any of the verdicts is not `Accepted`.
@@ -368,11 +379,16 @@ enum WrongAnswerNote {
     WordsMatched,
 }
 
+/// Specification of an external command to execute when judging test cases.
 #[derive(Debug, Clone)]
 pub struct CommandExpression {
+    /// Path or name of the executable to run.
     pub program: OsString,
+    /// Command-line arguments passed to [`Self::program`].
     pub args: Vec<OsString>,
+    /// Working directory in which the process (and any custom checker) is spawned.
     pub cwd: PathBuf,
+    /// Extra environment variables set on the spawned process.
     pub env: BTreeMap<OsString, OsString>,
 }
 
@@ -401,6 +417,11 @@ impl CommandExpression {
     }
 }
 
+/// Executes `cmd` against `test_cases` in parallel and evaluates each output.
+///
+/// Progress spinners are rendered to `draw_target`, and running child processes are terminated if
+/// the future returned by `ctrl_c` resolves.
+///
 /// # Errors
 ///
 /// Returns an error if the judging cannot be prepared, a test case cannot be run,

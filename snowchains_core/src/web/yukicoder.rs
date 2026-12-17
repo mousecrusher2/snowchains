@@ -21,10 +21,13 @@ use url::Url;
 
 static BASE_URL: LazyLock<Url> = lazy_url!("https://yukicoder.me");
 
+/// [`Platform`] implementation for yukicoder (`yukicoder.me`).
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub enum Yukicoder {}
 
 impl Yukicoder {
+    /// Executes operation `A` against yukicoder.
+    ///
     /// # Errors
     ///
     /// Returns an error if the operation fails, e.g. on a network error or an
@@ -209,21 +212,32 @@ impl<S: Shell> Exec<Submit<Self, S>> for Yukicoder {
     }
 }
 
+/// Target problems for [`RetrieveTestCases`] on [`Yukicoder`].
 #[derive(Debug)]
 pub enum YukicoderRetrieveTestCasesTargets {
+    /// Problems identified by their yukicoder problem numbers (e.g. `"1"`).
     ProblemNos(BTreeSet<String>),
+    /// Problems in a contest identified by numeric contest ID and an optional set of single-letter
+    /// problem indexes (`A`–`Z`).
     Contest(String, Option<BTreeSet<String>>),
+    /// Problems identified by `/problems/no/<no>` or `/problems/<id>` URLs on `yukicoder.me`.
     Urls(BTreeSet<Url>),
 }
 
+/// Credentials for [`RetrieveFullTestCases`] on [`Yukicoder`].
 #[derive(Debug)]
 pub struct YukicoderRetrieveFullTestCasesCredentials {
+    /// Bearer API token for yukicoder used to list and download full test case files.
     pub api_key: String,
 }
 
+/// Target problem for [`Submit`] on [`Yukicoder`].
 #[derive(Debug)]
 pub enum YukicoderSubmitTarget {
+    /// Problem identified by a `/problems/no/<no>` or `/problems/<id>` URL on `yukicoder.me`.
     Url(Url),
+    /// Problem identified by `(contest_id, problem_index)` where `problem_index` is a single ASCII
+    /// letter (`A`–`Z`).
     Contest(String, String),
 }
 
@@ -239,8 +253,10 @@ impl YukicoderSubmitTarget {
     }
 }
 
+/// Credentials for [`Submit`] on [`Yukicoder`].
 #[derive(Debug)]
 pub struct YukicoderSubmitCredentials {
+    /// Bearer API token for yukicoder used to submit solutions via the REST API.
     pub api_key: String,
 }
 

@@ -23,6 +23,8 @@ use std::{
 };
 use url::Url;
 
+/// Extracts the numeric contest ID from a Codeforces problem URL.
+///
 /// # Errors
 ///
 /// Returns an error if `url` is not a URL of a problem on Codeforces.
@@ -33,8 +35,11 @@ pub fn contest_id_from_url(url: &Url) -> anyhow::Result<u64> {
 
 static BASE_URL: LazyLock<Url> = lazy_url!("https://codeforces.com");
 
+/// [`Platform`] implementation for Codeforces (`codeforces.com`), parameterized by the lifetime
+/// `'closures` of credential callbacks.
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub enum Codeforces<'closures> {
+    /// Uninhabited variant carrying the `'closures` lifetime parameter.
     Infallible(Infallible, PhantomData<fn() -> &'closures ()>),
 }
 
@@ -55,6 +60,8 @@ impl<'closures> Platform for Codeforces<'closures> {
 }
 
 impl Codeforces<'_> {
+    /// Executes operation `A` against Codeforces.
+    ///
     /// # Errors
     ///
     /// Returns an error if the operation fails, e.g. on a network error or an
@@ -292,26 +299,40 @@ impl<S: Shell> Exec<Submit<Self, S>> for Codeforces<'_> {
     }
 }
 
+/// Credentials for [`Login`] on [`Codeforces`].
 pub struct CodeforcesLoginCredentials<'closures> {
+    /// Callback invoked (possibly repeatedly on login failure) to obtain `(handle_or_email,
+    /// password)`.
     pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
 }
 
+/// Target contest for [`Participate`] on [`Codeforces`].
 #[derive(Debug)]
 pub struct CodeforcesParticipateTarget {
+    /// Numeric contest ID as a string (e.g. `"340"`).
     pub contest: String,
 }
 
+/// Credentials for [`Participate`] on [`Codeforces`].
 pub struct CodeforcesParticipateCredentials<'closures> {
+    /// Callback used to obtain `(handle_or_email, password)` if the session is not yet logged in.
     pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
 }
 
+/// Credentials for [`RetrieveTestCases`] on [`Codeforces`].
 pub struct CodeforcesRetrieveSampleTestCasesCredentials<'closures> {
+    /// Callback used to obtain `(handle_or_email, password)` if logging in is required to access
+    /// the contest.
     pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
 }
 
+/// Credentials for [`Submit`] on [`Codeforces`].
 pub struct CodeforcesSubmitCredentials<'closures> {
+    /// Callback used to obtain `(handle_or_email, password)` if the session is not yet logged in.
     pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
+    /// Codeforces API key used to query the submitted solution's status.
     pub api_key: String,
+    /// Codeforces API secret corresponding to [`Self::api_key`].
     pub api_secret: String,
 }
 
