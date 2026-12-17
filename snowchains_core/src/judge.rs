@@ -7,7 +7,6 @@ use std::{
     collections::BTreeMap,
     env,
     ffi::{OsStr, OsString},
-    future::Future,
     io, iter,
     path::{Path, PathBuf},
     process::{ExitStatus, Output, Stdio},
@@ -18,10 +17,9 @@ use termcolor::{Color, WriteColor};
 use tokio::io::AsyncWriteExt as _;
 use unicode_width::UnicodeWidthStr as _;
 
-#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct JudgeOutcome {
-    pub verdicts: Vec<Verdict>,
+    verdicts: Vec<Verdict>,
 }
 
 impl JudgeOutcome {
@@ -228,7 +226,7 @@ impl JudgeOutcome {
 }
 
 #[derive(Debug, Clone)]
-pub enum Verdict {
+enum Verdict {
     Accepted {
         test_case_name: Option<String>,
         elapsed: Duration,
@@ -365,7 +363,7 @@ impl Verdict {
 }
 
 #[derive(Copy, Clone, Debug, derive_more::Display)]
-pub enum WrongAnswerNote {
+enum WrongAnswerNote {
     #[display("whitespace-separated words matched. try setting `match` to `SplitWhitespace`")]
     WordsMatched,
 }

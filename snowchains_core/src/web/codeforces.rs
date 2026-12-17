@@ -2,15 +2,15 @@ use crate::{
     testsuite::{BatchTestSuite, Match, PartialBatchTestCase, TestSuite},
     web::{
         CookieStorage, Exec, Login, LoginOutcome, Participate, ParticipateOutcome, Platform,
-        ProblemInContest, ProblemsInContest, ResponseExt as _, RetrieveLanguages,
-        RetrieveLanguagesOutcome, RetrieveTestCases, RetrieveTestCasesOutcome,
-        RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest, Session,
-        SessionMut, Shell, Submit, SubmitOutcome, codeforces::api::SessionMutExt as _,
+        ProblemInContest, ProblemsInContest, ResponseExt as _, RetrieveTestCases,
+        RetrieveTestCasesOutcome, RetrieveTestCasesOutcomeProblem,
+        RetrieveTestCasesOutcomeProblemContest, Session, SessionMut, Shell, Submit, SubmitOutcome,
+        codeforces::api::SessionMutExt as _,
     },
 };
 use anyhow::{Context as _, bail};
 use easy_ext::ext;
-use indexmap::{IndexMap, indexmap};
+use indexmap::indexmap;
 use itertools::Itertools as _;
 use maplit::btreemap;
 use scraper::{ElementRef, Html, Node, Selector};
@@ -43,8 +43,6 @@ impl<'closures> Platform for Codeforces<'closures> {
     type LoginCredentials = CodeforcesLoginCredentials<'closures>;
     type ParticipateTarget = CodeforcesParticipateTarget;
     type ParticipateCredentials = CodeforcesParticipateCredentials<'closures>;
-    type RetrieveLanguagesTarget = CodeforcesRetrieveLanguagesTarget;
-    type RetrieveLanguagesCredentials = CodeforcesRetrieveLanguagesCredentials<'closures>;
     type RetrieveTestCasesTargets = ProblemsInContest;
     type RetrieveTestCasesCredentials = CodeforcesRetrieveSampleTestCasesCredentials<'closures>;
     type RetrieveFullTestCasesCredentials = Infallible;
@@ -108,39 +106,6 @@ impl<S: Shell> Exec<Participate<Self, S>> for Codeforces<'_> {
         let sess = Session::new(timeout, Some(cookie_storage), shell)?;
         let (outcome, _, _) = participate(sess, username_and_password, contest)?;
         Ok(outcome)
-    }
-}
-
-impl<S: Shell> Exec<RetrieveLanguages<Self, S>> for Codeforces<'_> {
-    type Output = RetrieveLanguagesOutcome;
-
-    fn exec(args: RetrieveLanguages<Self, S>) -> anyhow::Result<RetrieveLanguagesOutcome> {
-        let RetrieveLanguages {
-            target: CodeforcesRetrieveLanguagesTarget { contest },
-            credentials:
-                CodeforcesRetrieveLanguagesCredentials {
-                    username_and_password,
-                },
-            cookie_storage,
-            timeout,
-            shell,
-        } = args;
-
-        let contest = parse_contest_id(&contest)?;
-
-        let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
-
-        participate(&mut sess, username_and_password, contest)?;
-
-        let names_by_id = sess
-            .get(url!("/contest/{}/submit", contest))
-            .colorize_status_code(&[200], (), ..)
-            .send()?
-            .ensure_status(&[200])?
-            .html()?
-            .extract_available_langs()?;
-
-        Ok(RetrieveLanguagesOutcome { names_by_id })
     }
 }
 
@@ -340,15 +305,6 @@ pub struct CodeforcesParticipateCredentials<'closures> {
     pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
 }
 
-#[derive(Debug)]
-pub struct CodeforcesRetrieveLanguagesTarget {
-    pub contest: String,
-}
-
-pub struct CodeforcesRetrieveLanguagesCredentials<'closures> {
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
-}
-
 pub struct CodeforcesRetrieveSampleTestCasesCredentials<'closures> {
     pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
 }
@@ -493,27 +449,6 @@ impl Html {
             "n/a".clone_into(bfaa);
         }
         Ok(values)
-    }
-
-    fn extract_available_langs(&self) -> anyhow::Result<IndexMap<String, String>> {
-        self.select(static_selector!(
-            "form.submit-form > table > tbody > tr > td"
-        ))
-        .find(|td| {
-            td.select(static_selector!("select[name=\"programTypeId\"]"))
-                .next()
-                .is_some()
-        })
-        .with_context(|| "Could not find `select[name=\"programTypeId\"]`")?
-        .select(static_selector!("option"))
-        .map(|option| {
-            let id = option.value().attr("value")?.to_owned();
-            let name = option.text().next()?.to_owned();
-            Some((id, name))
-        })
-        .collect::<Option<IndexMap<_, _>>>()
-        .filter(|ls| !ls.is_empty())
-        .with_context(|| "Could not extract the available languages")
     }
 
     fn extract_problems(&self) -> anyhow::Result<Vec<(String, String, Url)>> {
@@ -810,9 +745,7 @@ mod api {
         struct ApiOk<T: DeserializeOwned>(T);
 
         impl<'de, T: DeserializeOwned> Deserialize<'de> for ApiOk<T> {
-            fn deserialize<D: Deserializer<'de>>(
-                deserializer: D,
-            ) -> std::result::Result<Self, D::Error> {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                 #[derive(Deserialize)]
                 struct Repr<E: DeserializeOwned> {
                     status: String,
@@ -832,9 +765,7 @@ mod api {
         struct ApiErr(String);
 
         impl<'de> Deserialize<'de> for ApiErr {
-            fn deserialize<D: Deserializer<'de>>(
-                deserializer: D,
-            ) -> std::result::Result<Self, D::Error> {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                 #[derive(Deserialize)]
                 struct Repr {
                     status: String,

@@ -16,7 +16,6 @@ cookie_store = "0.22.1"
 derive_more = { version = "2.1.1", features = ["display", "from"] }
 easy-ext = "1.0.3"
 either = "1.6.1"
-form_urlencoded = "1.0.1"
 futures-util = "0.3.19"
 hex = "0.4.3"
 ignore = "0.4.18"
@@ -27,7 +26,6 @@ jiff = { version = "1.1.1", features = ["serde"] }
 maplit = "1.0.2"
 nom = "8.0.0"
 percent-encoding = "2.1.0"
-prettytable-rs = "0.10.0"
 rand = "0.10.5"
 regex = "1.5.5"
 reqwest = { version = "0.13.5", default-features = false, features = [
@@ -58,6 +56,33 @@ camino = { version = "1.0.5", features = ["serde1"] }
 insta = { version = "1.9.0", features = ["json"] }
 pretty_assertions = "1.4.1"
 
+[lints.cargo]
+pedantic = "warn"
+
+[lints.rust]
+ambiguous_negative_literals = "warn"
+closure_returning_async_block = "warn"
+deref_into_dyn_supertrait = "warn"
+impl_trait_redundant_captures = "warn"
+macro_use_extern_crate = "warn"
+meta_variable_misuse = "warn"
+# missing_docs = "warn"
+raw_borrows_via_references = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+single_use_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unit_bindings = "warn"
+unnameable_types = "warn"
+# unqualified_local_imports = "warn"
+unreachable_pub = "warn"
+unused_import_braces = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+rust_2018_idioms = "warn"
+unused = "warn"
+
 [lints.clippy]
 pedantic = "warn"
 perf = "warn"
+disallowed_methods = "deny"

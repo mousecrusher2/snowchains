@@ -367,10 +367,10 @@ pub struct InteractiveTestSuite {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatchTestCase {
-    pub name: Option<String>,
-    pub timelimit: Option<Duration>,
-    pub input: Arc<str>,
-    pub output: ExpectedOutput,
+    pub(crate) name: Option<String>,
+    pub(crate) timelimit: Option<Duration>,
+    pub(crate) input: Arc<str>,
+    pub(crate) output: ExpectedOutput,
 }
 
 impl BatchTestCase {
@@ -385,7 +385,7 @@ impl BatchTestCase {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum ExpectedOutput {
+pub(crate) enum ExpectedOutput {
     Deterministic(DeterministicExpectedOutput),
     Checker {
         text: Option<Arc<str>>,
@@ -445,7 +445,7 @@ impl ExpectedOutput {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum DeterministicExpectedOutput {
+pub(crate) enum DeterministicExpectedOutput {
     Pass,
     Exact {
         text: Arc<str>,
@@ -526,8 +526,7 @@ impl PositiveFinite<f64> {
         }
     }
 
-    #[must_use]
-    pub fn get(self) -> f64 {
+    pub(crate) fn get(self) -> f64 {
         self.0
     }
 }

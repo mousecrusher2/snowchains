@@ -55,7 +55,7 @@ fn test(target: Target) -> anyhow::Result<()> {
             &mut self,
             res: &reqwest::blocking::Response,
             status_code_color: StatusCodeColor,
-        ) -> std::io::Result<()> {
+        ) -> io::Result<()> {
             self.0
                 .push(Message::OnResponse(res.status(), status_code_color));
             Ok(())

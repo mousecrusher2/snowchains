@@ -59,14 +59,13 @@ mod yukicoder;
 
 pub use crate::web::{
     atcoder::{
-        Atcoder, AtcoderParticipateTarget, AtcoderRetrieveLanguagesTarget,
-        AtcoderRetrieveSubmissionSummariesOutcome, AtcoderRetrieveSubmissionSummariesTarget,
-        AtcoderWatchSubmissionsTarget, contest_id_from_url as atcoder_contest_id,
+        Atcoder, AtcoderParticipateTarget, AtcoderRetrieveSubmissionSummariesOutcome,
+        AtcoderRetrieveSubmissionSummariesTarget, AtcoderWatchSubmissionsTarget,
+        contest_id_from_url as atcoder_contest_id,
     },
     codeforces::{
         Codeforces, CodeforcesLoginCredentials, CodeforcesParticipateCredentials,
-        CodeforcesParticipateTarget, CodeforcesRetrieveLanguagesCredentials,
-        CodeforcesRetrieveLanguagesTarget, CodeforcesRetrieveSampleTestCasesCredentials,
+        CodeforcesParticipateTarget, CodeforcesRetrieveSampleTestCasesCredentials,
         CodeforcesSubmitCredentials, contest_id_from_url as codeforces_contest_id,
     },
     yukicoder::{
@@ -84,11 +83,6 @@ use futures_util::StreamExt as _;
 use indexmap::IndexMap;
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 use itertools::Itertools as _;
-use prettytable::{
-    Table,
-    format::{FormatBuilder, LinePosition, LineSeparator},
-    row,
-};
 use reqwest::{Method, StatusCode, header, redirect::Policy};
 use scraper::Html;
 use serde::{Deserialize, Serialize, Serializer};
@@ -97,7 +91,6 @@ use std::{
     borrow::Borrow,
     cell::RefCell,
     collections::BTreeSet,
-    convert::TryInto,
     fmt,
     fs::File,
     hash::Hash,
@@ -120,8 +113,6 @@ pub trait Platform: Sized {
     type LoginCredentials;
     type ParticipateTarget;
     type ParticipateCredentials;
-    type RetrieveLanguagesTarget;
-    type RetrieveLanguagesCredentials;
     type RetrieveTestCasesTargets;
     type RetrieveTestCasesCredentials;
     type RetrieveFullTestCasesCredentials;
@@ -180,15 +171,6 @@ impl PlatformKind {
             Self::Yukicoder => "yukicoder",
         }
     }
-
-    #[must_use]
-    pub fn to_pascal_case_str(self) -> &'static str {
-        match self {
-            Self::Atcoder => "Atcoder",
-            Self::Codeforces => "Codeforces",
-            Self::Yukicoder => "Yukicoder",
-        }
-    }
 }
 
 pub trait Exec<A>: Platform {
@@ -213,16 +195,6 @@ pub enum LoginOutcome {
     AlreadyLoggedIn,
 }
 
-impl LoginOutcome {
-    /// # Panics
-    ///
-    /// Panics if the serialization fails, which should not happen.
-    #[must_use]
-    pub fn to_json(self) -> String {
-        serde_json::to_string(&self).expect("should not fail")
-    }
-}
-
 pub struct Participate<P: Platform, S: Shell> {
     pub target: P::ParticipateTarget,
     pub credentials: P::ParticipateCredentials,
@@ -236,73 +208,6 @@ pub enum ParticipateOutcome {
     Success,
     AlreadyParticipated,
     ContestIsFinished,
-}
-
-impl ParticipateOutcome {
-    /// # Panics
-    ///
-    /// Panics if the serialization fails, which should not happen.
-    #[must_use]
-    pub fn to_json(self) -> String {
-        serde_json::to_string(&self).expect("should not fail")
-    }
-
-    #[must_use]
-    pub fn message(self) -> &'static str {
-        match self {
-            Self::Success => "Successfully participated.",
-            Self::AlreadyParticipated => "Already participated.",
-            Self::ContestIsFinished => "The contest is already finished.",
-        }
-    }
-}
-
-#[derive(Debug)]
-pub struct RetrieveLanguages<P: Platform, S: Shell> {
-    pub target: P::RetrieveLanguagesTarget,
-    pub credentials: P::RetrieveLanguagesCredentials,
-    pub cookie_storage: P::CookieStorage,
-    pub timeout: Option<Duration>,
-    pub shell: S,
-}
-
-#[non_exhaustive]
-#[derive(Debug, Serialize)]
-pub struct RetrieveLanguagesOutcome {
-    pub names_by_id: IndexMap<String, String>,
-}
-
-impl RetrieveLanguagesOutcome {
-    /// # Panics
-    ///
-    /// Panics if the serialization fails, which should not happen.
-    #[must_use]
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("should not fail")
-    }
-
-    #[must_use]
-    pub fn to_table(&self) -> impl fmt::Display + use<> {
-        let mut table = Table::new();
-
-        *table.get_format() = FormatBuilder::new()
-            .padding(1, 1)
-            .column_separator('│')
-            .borders('│')
-            .separator(LinePosition::Top, LineSeparator::new('─', '┬', '┌', '┐'))
-            .separator(LinePosition::Title, LineSeparator::new('─', '┼', '├', '┤'))
-            .separator(LinePosition::Intern, LineSeparator::new('─', '┼', '├', '┤'))
-            .separator(LinePosition::Bottom, LineSeparator::new('─', '┴', '└', '┘'))
-            .build();
-
-        table.set_titles(row!["ID", "Name"]);
-
-        for (id, name) in &self.names_by_id {
-            table.add_row(row![id, name]);
-        }
-
-        table
-    }
 }
 
 pub struct RetrieveTestCases<P: Platform, S: Shell> {
@@ -402,16 +307,6 @@ pub struct SubmitOutcome {
     pub submissions_url: Url,
 }
 
-impl SubmitOutcome {
-    /// # Panics
-    ///
-    /// Panics if the serialization fails, which should not happen.
-    #[must_use]
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("should not fail")
-    }
-}
-
 #[derive(Debug, Clone, Ord, Eq, PartialOrd, PartialEq)]
 pub enum ProblemsInContest {
     Indexes {
@@ -430,9 +325,9 @@ pub enum ProblemInContest {
 }
 
 pub struct CookieStorage {
-    pub cookie_store: CookieStore,
+    cookie_store: CookieStore,
     #[expect(clippy::type_complexity)]
-    pub on_update: Box<dyn Fn(&CookieStore) -> anyhow::Result<()>>,
+    on_update: Box<dyn Fn(&CookieStore) -> anyhow::Result<()>>,
 }
 
 impl CookieStorage {
@@ -915,7 +810,7 @@ struct CaseConverted<C> {
 }
 
 impl<C: CaseConvertion> CaseConverted<C> {
-    pub fn new<S: AsRef<str>>(s: S) -> Self {
+    fn new<S: AsRef<str>>(s: S) -> Self {
         Self {
             inner: C::CONVERT(s.as_ref()),
             phantom: PhantomData,
@@ -924,7 +819,7 @@ impl<C: CaseConvertion> CaseConverted<C> {
 }
 
 impl<C> fmt::Debug for CaseConverted<C> {
-    fn fmt(&self, fmt: &mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt.debug_tuple(&format!(
             "CaseConverted::<{}>",
             any::type_name::<C>().split("::").last().unwrap_or_default(),

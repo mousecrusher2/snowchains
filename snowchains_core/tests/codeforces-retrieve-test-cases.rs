@@ -1,4 +1,3 @@
-use cookie_store::CookieStore;
 use insta::{assert_debug_snapshot, assert_json_snapshot};
 use reqwest::{Method, StatusCode};
 use snowchains_core::web::{
@@ -65,7 +64,7 @@ fn test(
             &mut self,
             res: &reqwest::blocking::Response,
             status_code_color: StatusCodeColor,
-        ) -> std::io::Result<()> {
+        ) -> io::Result<()> {
             self.0
                 .push(Message::OnResponse(res.status(), status_code_color));
             Ok(())
@@ -82,6 +81,7 @@ fn test(
     }
 
     let mut messages = vec![];
+    let cookies_dir = tempfile::tempdir()?;
 
     let outcome = Codeforces::exec(RetrieveTestCases {
         targets: ProblemsInContest::Indexes {
@@ -92,10 +92,7 @@ fn test(
             username_and_password: &mut { username_and_password },
         },
         full: None,
-        cookie_storage: CookieStorage {
-            cookie_store: CookieStore::default(),
-            on_update: Box::new(|_| Ok(())),
-        },
+        cookie_storage: CookieStorage::with_jsonl(cookies_dir.path().join("cookies.jsonl"))?,
         timeout: TIMEOUT,
         shell: Shell(&mut messages),
     })?;

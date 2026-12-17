@@ -4,11 +4,10 @@ use crate::{
         TestSuite,
     },
     web::{
-        Exec, Platform, ResponseExt as _, RetrieveFullTestCases, RetrieveLanguages,
-        RetrieveLanguagesOutcome, RetrieveTestCases, RetrieveTestCasesOutcome,
-        RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest,
-        RetrieveTestCasesOutcomeProblemTextFiles, Session, SessionMut, Shell, Submit,
-        SubmitOutcome, yukicoder::api::SessionMutExt as _,
+        Exec, Platform, ResponseExt as _, RetrieveFullTestCases, RetrieveTestCases,
+        RetrieveTestCasesOutcome, RetrieveTestCasesOutcomeProblem,
+        RetrieveTestCasesOutcomeProblemContest, RetrieveTestCasesOutcomeProblemTextFiles, Session,
+        SessionMut, Shell, Submit, SubmitOutcome, yukicoder::api::SessionMutExt as _,
     },
 };
 use anyhow::{Context as _, bail};
@@ -43,8 +42,6 @@ impl Platform for Yukicoder {
     type LoginCredentials = Infallible;
     type ParticipateTarget = Infallible;
     type ParticipateCredentials = Infallible;
-    type RetrieveLanguagesTarget = ();
-    type RetrieveLanguagesCredentials = ();
     type RetrieveTestCasesTargets = YukicoderRetrieveTestCasesTargets;
     type RetrieveTestCasesCredentials = ();
     type RetrieveFullTestCasesCredentials = YukicoderRetrieveFullTestCasesCredentials;
@@ -54,28 +51,6 @@ impl Platform for Yukicoder {
     type WatchSubmissionsCredentials = Infallible;
     type SubmitTarget = YukicoderSubmitTarget;
     type SubmitCredentials = YukicoderSubmitCredentials;
-}
-
-impl<S: Shell> Exec<RetrieveLanguages<Self, S>> for Yukicoder {
-    type Output = RetrieveLanguagesOutcome;
-
-    fn exec(args: RetrieveLanguages<Self, S>) -> anyhow::Result<RetrieveLanguagesOutcome> {
-        let RetrieveLanguages {
-            target: (),
-            credentials: (),
-            cookie_storage: (),
-            timeout,
-            shell,
-        } = args;
-
-        let names_by_id = Session::new(timeout, None, shell)?
-            .get_available_language()?
-            .into_iter()
-            .map(|api::Language { id, name, ver }| (id, format!("{name} ({ver})")))
-            .collect();
-
-        Ok(RetrieveLanguagesOutcome { names_by_id })
-    }
 }
 
 impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Yukicoder {
@@ -253,22 +228,6 @@ pub enum YukicoderSubmitTarget {
 }
 
 impl YukicoderSubmitTarget {
-    /// # Panics
-    ///
-    /// Panics if the URL is invalid, which should not happen since `problem_no` is
-    /// percent-encoded.
-    #[must_use]
-    pub fn from_problem_no(problem_no: &str) -> Self {
-        Self::Url(
-            format!(
-                "https://yukicoder.me/problems/no/{}",
-                form_urlencoded::byte_serialize(problem_no.as_ref()).format(""),
-            )
-            .parse()
-            .expect("should be valid"),
-        )
-    }
-
     fn parse(&self) -> anyhow::Result<Either<Url, (u64, String)>> {
         match self {
             Self::Url(url) => Ok(Either::Left(url.clone())),
@@ -675,20 +634,6 @@ mod api {
             }
         }
 
-        /// > Get available language
-        ///
-        /// > 利用できる言語を取得します。何度も呼び出すような想定ではありません
-        fn get_available_language(&mut self) -> anyhow::Result<Vec<Language>> {
-            let url = BASE_URL.join("languages").unwrap();
-
-            self.get(url)
-                .colorize_status_code(&[200], (), ..)
-                .send()?
-                .ensure_status(&[200])?
-                .json()
-                .map_err(Into::into)
-        }
-
         /// > コンテストIDからコンテスト情報を取得します。
         fn get_contest_by_contest_id(&mut self, contest_id: u64) -> anyhow::Result<Contest> {
             let url = BASE_URL.join(&format!("contest/id/{contest_id}")).unwrap();
@@ -714,7 +659,7 @@ mod api {
             problem_id: u64,
             lang: &str,
             source: &str,
-        ) -> anyhow::Result<std::result::Result<u64, (StatusCode, String)>> {
+        ) -> anyhow::Result<Result<u64, (StatusCode, String)>> {
             let url = BASE_URL.join(&format!("problems/{problem_id}/submit"))?;
 
             let res = self
@@ -771,14 +716,6 @@ mod api {
     pub(super) enum Which {
         In,
         Out,
-    }
-
-    #[derive(Debug, Deserialize)]
-    #[serde(rename_all = "PascalCase")]
-    pub(super) struct Language {
-        pub(super) id: String,
-        pub(super) name: String,
-        pub(super) ver: String,
     }
 
     #[derive(Debug, Deserialize)]

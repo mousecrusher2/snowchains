@@ -6,10 +6,9 @@ use crate::{
     web::{
         AnsiColored, CaseConverted, CookieStorage, Exec, LowerCase, Participate,
         ParticipateOutcome, Platform, ProblemInContest, ProblemsInContest, ResponseExt as _,
-        RetrieveLanguages, RetrieveLanguagesOutcome, RetrieveSubmissionSummaries,
-        RetrieveTestCases, RetrieveTestCasesOutcome, RetrieveTestCasesOutcomeProblem,
-        RetrieveTestCasesOutcomeProblemContest, Session, SessionMut, Shell, Submit, SubmitOutcome,
-        WatchSubmissions,
+        RetrieveSubmissionSummaries, RetrieveTestCases, RetrieveTestCasesOutcome,
+        RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest, Session,
+        SessionMut, Shell, Submit, SubmitOutcome, WatchSubmissions,
     },
 };
 use anyhow::{Context as _, anyhow, bail};
@@ -75,8 +74,6 @@ impl Platform for Atcoder {
     type LoginCredentials = Infallible;
     type ParticipateTarget = AtcoderParticipateTarget;
     type ParticipateCredentials = ();
-    type RetrieveLanguagesTarget = AtcoderRetrieveLanguagesTarget;
-    type RetrieveLanguagesCredentials = ();
     type RetrieveTestCasesTargets = ProblemsInContest;
     type RetrieveTestCasesCredentials = ();
     type RetrieveFullTestCasesCredentials = Infallible;
@@ -103,54 +100,6 @@ impl<S: Shell> Exec<Participate<Self, S>> for Atcoder {
         let contest = CaseConverted::new(contest);
         let sess = Session::new(timeout, Some(cookie_storage), shell)?;
         participate(sess, &contest, true)
-    }
-}
-
-impl<S: Shell> Exec<RetrieveLanguages<Self, S>> for Atcoder {
-    type Output = RetrieveLanguagesOutcome;
-
-    fn exec(args: RetrieveLanguages<Self, S>) -> anyhow::Result<RetrieveLanguagesOutcome> {
-        let RetrieveLanguages {
-            target,
-            credentials: (),
-            cookie_storage,
-            timeout,
-            shell,
-        } = args;
-
-        let AtcoderRetrieveLanguagesTarget {
-            contest_and_problem,
-        } = target;
-        let (contest, problem) = if let Some((contest, problem)) = contest_and_problem {
-            (CaseConverted::<LowerCase>::new(contest), Some(problem))
-        } else {
-            (CaseConverted::<LowerCase>::new("practice"), None)
-        };
-
-        let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
-
-        ensure_logged_in(&mut sess)?;
-
-        let url = if let Some(problem) = problem {
-            let (_, url) = retrieve_tasks_page(&mut sess, &contest)?
-                .extract_task_indexes_and_urls()?
-                .into_iter()
-                .find(|(name, _)| name.eq_ignore_ascii_case(&problem))
-                .with_context(|| "")?;
-            url
-        } else {
-            url!("/contests/{}/submit", contest)
-        };
-
-        let names_by_id = sess
-            .get(url)
-            .colorize_status_code(&[200], (), ..)
-            .send()?
-            .ensure_status(&[200])?
-            .html()?
-            .extract_langs()?;
-
-        Ok(RetrieveLanguagesOutcome { names_by_id })
     }
 }
 
@@ -328,11 +277,6 @@ impl<S: Shell> Exec<WatchSubmissions<Self, S>> for Atcoder {
 #[derive(Debug)]
 pub struct AtcoderParticipateTarget {
     pub contest: String,
-}
-
-#[derive(Debug)]
-pub struct AtcoderRetrieveLanguagesTarget {
-    pub contest_and_problem: Option<(String, String)>,
 }
 
 #[derive(Debug)]
@@ -1093,7 +1037,7 @@ impl Verdict {
 }
 
 impl fmt::Display for Verdict {
-    fn fmt(&self, fmt: &mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Ac => fmt::Display::fmt("AC", fmt),
             Self::Ce => fmt::Display::fmt("CE", fmt),
@@ -1487,19 +1431,6 @@ impl Html {
             Ok((index, display_name, test_suite))
         })
         .collect()
-    }
-
-    fn extract_langs(&self) -> anyhow::Result<IndexMap<String, String>> {
-        self.select(static_selector!("#select-lang option"))
-            .filter(|r| r.text().next().is_some()) // Ignores `<option></option>`
-            .map(|option| {
-                let id = option.value().attr("value")?.to_owned();
-                let name = option.text().next()?.to_owned();
-                Some((id, name))
-            })
-            .collect::<Option<IndexMap<_, _>>>()
-            .filter(|m| !m.is_empty())
-            .with_context(|| "Could not extract the available languages")
     }
 
     #[allow(clippy::too_many_lines)]
