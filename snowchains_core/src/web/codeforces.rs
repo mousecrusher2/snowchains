@@ -1,7 +1,7 @@
 use crate::{
     testsuite::{BatchTestSuite, Match, PartialBatchTestCase, TestSuite},
     web::{
-        CookieStorage, Exec, Login, LoginOutcome, Participate, ParticipateOutcome, Platform,
+        CookieStorage, Exec, Login, LoginOutcome, Participate, ParticipateOutcome,
         ProblemInContest, ProblemsInContest, ResponseExt as _, RetrieveTestCases,
         RetrieveTestCasesOutcome, RetrieveTestCasesOutcomeProblem,
         RetrieveTestCasesOutcomeProblemContest, Session, SessionMut, Shell, Submit, SubmitOutcome,
@@ -17,7 +17,6 @@ use scraper::{ElementRef, Html, Node, Selector};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     convert::Infallible,
-    marker::PhantomData,
     sync::LazyLock,
     time::Duration,
 };
@@ -35,31 +34,11 @@ pub fn contest_id_from_url(url: &Url) -> anyhow::Result<u64> {
 
 static BASE_URL: LazyLock<Url> = lazy_url!("https://codeforces.com");
 
-/// [`Platform`] implementation for Codeforces (`codeforces.com`), parameterized by the lifetime
-/// `'closures` of credential callbacks.
+/// Operations for Codeforces (`codeforces.com`).
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
-pub enum Codeforces<'closures> {
-    /// Uninhabited variant carrying the `'closures` lifetime parameter.
-    Infallible(Infallible, PhantomData<fn() -> &'closures ()>),
-}
+pub enum Codeforces {}
 
-impl<'closures> Platform for Codeforces<'closures> {
-    type CookieStorage = CookieStorage;
-    type LoginCredentials = CodeforcesLoginCredentials<'closures>;
-    type ParticipateTarget = CodeforcesParticipateTarget;
-    type ParticipateCredentials = CodeforcesParticipateCredentials<'closures>;
-    type RetrieveTestCasesTargets = ProblemsInContest;
-    type RetrieveTestCasesCredentials = CodeforcesRetrieveSampleTestCasesCredentials<'closures>;
-    type RetrieveFullTestCasesCredentials = Infallible;
-    type RetrieveSubmissionSummariesTarget = Infallible;
-    type RetrieveSubmissionSummariesCredentials = Infallible;
-    type WatchSubmissionsTarget = Infallible;
-    type WatchSubmissionsCredentials = Infallible;
-    type SubmitTarget = ProblemInContest;
-    type SubmitCredentials = CodeforcesSubmitCredentials<'closures>;
-}
-
-impl Codeforces<'_> {
+impl Codeforces {
     /// Executes operation `A` against Codeforces.
     ///
     /// # Errors
@@ -74,10 +53,12 @@ impl Codeforces<'_> {
     }
 }
 
-impl<S: Shell> Exec<Login<Self, S>> for Codeforces<'_> {
+impl<S: Shell> Exec<Login<CodeforcesLoginCredentials<'_>, CookieStorage, S>> for Codeforces {
     type Output = LoginOutcome;
 
-    fn exec(args: Login<Self, S>) -> anyhow::Result<LoginOutcome> {
+    fn exec(
+        args: Login<CodeforcesLoginCredentials<'_>, CookieStorage, S>,
+    ) -> anyhow::Result<LoginOutcome> {
         let Login {
             credentials:
                 CodeforcesLoginCredentials {
@@ -94,10 +75,26 @@ impl<S: Shell> Exec<Login<Self, S>> for Codeforces<'_> {
     }
 }
 
-impl<S: Shell> Exec<Participate<Self, S>> for Codeforces<'_> {
+impl<S: Shell>
+    Exec<
+        Participate<
+            CodeforcesParticipateTarget,
+            CodeforcesParticipateCredentials<'_>,
+            CookieStorage,
+            S,
+        >,
+    > for Codeforces
+{
     type Output = ParticipateOutcome;
 
-    fn exec(args: Participate<Self, S>) -> anyhow::Result<ParticipateOutcome> {
+    fn exec(
+        args: Participate<
+            CodeforcesParticipateTarget,
+            CodeforcesParticipateCredentials<'_>,
+            CookieStorage,
+            S,
+        >,
+    ) -> anyhow::Result<ParticipateOutcome> {
         let Participate {
             target: CodeforcesParticipateTarget { contest },
             credentials:
@@ -116,10 +113,28 @@ impl<S: Shell> Exec<Participate<Self, S>> for Codeforces<'_> {
     }
 }
 
-impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Codeforces<'_> {
+impl<S: Shell>
+    Exec<
+        RetrieveTestCases<
+            ProblemsInContest,
+            CodeforcesRetrieveSampleTestCasesCredentials<'_>,
+            Infallible,
+            CookieStorage,
+            S,
+        >,
+    > for Codeforces
+{
     type Output = RetrieveTestCasesOutcome;
 
-    fn exec(args: RetrieveTestCases<Self, S>) -> anyhow::Result<RetrieveTestCasesOutcome> {
+    fn exec(
+        args: RetrieveTestCases<
+            ProblemsInContest,
+            CodeforcesRetrieveSampleTestCasesCredentials<'_>,
+            Infallible,
+            CookieStorage,
+            S,
+        >,
+    ) -> anyhow::Result<RetrieveTestCasesOutcome> {
         let RetrieveTestCases {
             targets,
             credentials:
@@ -213,10 +228,14 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Codeforces<'_> {
     }
 }
 
-impl<S: Shell> Exec<Submit<Self, S>> for Codeforces<'_> {
+impl<S: Shell> Exec<Submit<ProblemInContest, CodeforcesSubmitCredentials<'_>, CookieStorage, S>>
+    for Codeforces
+{
     type Output = SubmitOutcome;
 
-    fn exec(args: Submit<Self, S>) -> anyhow::Result<SubmitOutcome> {
+    fn exec(
+        args: Submit<ProblemInContest, CodeforcesSubmitCredentials<'_>, CookieStorage, S>,
+    ) -> anyhow::Result<SubmitOutcome> {
         let Submit {
             target,
             credentials:

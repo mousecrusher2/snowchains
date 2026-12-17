@@ -110,37 +110,6 @@ use tokio::runtime::Runtime;
 use unicode_width::UnicodeWidthStr as _;
 use url::Url;
 
-/// Competitive programming platform and its operation-specific target, credential, and storage
-/// types.
-pub trait Platform: Sized {
-    /// Cookie storage passed to operations on this platform (e.g. [`CookieStorage`] or `()`).
-    type CookieStorage;
-    /// Credentials required by [`Login`].
-    type LoginCredentials;
-    /// Target contest specification for [`Participate`].
-    type ParticipateTarget;
-    /// Credentials required by [`Participate`].
-    type ParticipateCredentials;
-    /// Target problem or contest specification for [`RetrieveTestCases`].
-    type RetrieveTestCasesTargets;
-    /// Credentials required by [`RetrieveTestCases`] when fetching sample test cases.
-    type RetrieveTestCasesCredentials;
-    /// Credentials required by [`RetrieveFullTestCases`] when fetching full test cases.
-    type RetrieveFullTestCasesCredentials;
-    /// Target contest specification for [`RetrieveSubmissionSummaries`].
-    type RetrieveSubmissionSummariesTarget;
-    /// Credentials required by [`RetrieveSubmissionSummaries`].
-    type RetrieveSubmissionSummariesCredentials;
-    /// Target contest specification for [`WatchSubmissions`].
-    type WatchSubmissionsTarget;
-    /// Credentials required by [`WatchSubmissions`].
-    type WatchSubmissionsCredentials;
-    /// Target problem specification for [`Submit`].
-    type SubmitTarget;
-    /// Credentials required by [`Submit`].
-    type SubmitCredentials;
-}
-
 /// Identifier for a supported competitive programming platform.
 #[derive(
     EnumString,
@@ -199,7 +168,7 @@ impl PlatformKind {
 }
 
 /// Execution of a platform operation `A` (such as [`RetrieveTestCases`] or [`Submit`]).
-pub trait Exec<A>: Platform {
+pub trait Exec<A>: Sized {
     /// Output produced when the operation succeeds.
     type Output;
     /// Executes the operation described by `args`.
@@ -211,12 +180,12 @@ pub trait Exec<A>: Platform {
     fn exec(args: A) -> anyhow::Result<Self::Output>;
 }
 
-/// Arguments for logging in to a platform `P`.
-pub struct Login<P: Platform, S: Shell> {
+/// Arguments for logging in to a platform.
+pub struct Login<C, K, S> {
     /// Authentication credentials for the platform.
-    pub credentials: P::LoginCredentials,
+    pub credentials: C,
     /// Storage used to read and persist session cookies.
-    pub cookie_storage: P::CookieStorage,
+    pub cookie_storage: K,
     /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
     /// Shell receiver for warnings and HTTP request/response callbacks.
@@ -232,14 +201,14 @@ pub enum LoginOutcome {
     AlreadyLoggedIn,
 }
 
-/// Arguments for registering participation in a contest on platform `P`.
-pub struct Participate<P: Platform, S: Shell> {
+/// Arguments for registering participation in a contest.
+pub struct Participate<T, C, K, S> {
     /// Contest to register for.
-    pub target: P::ParticipateTarget,
+    pub target: T,
     /// Credentials required to register.
-    pub credentials: P::ParticipateCredentials,
+    pub credentials: C,
     /// Storage used to read and persist session cookies.
-    pub cookie_storage: P::CookieStorage,
+    pub cookie_storage: K,
     /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
     /// Shell receiver for warnings and HTTP request/response callbacks.
@@ -257,16 +226,16 @@ pub enum ParticipateOutcome {
     ContestIsFinished,
 }
 
-/// Arguments for retrieving sample (and optionally full) test cases from platform `P`.
-pub struct RetrieveTestCases<P: Platform, S: Shell> {
+/// Arguments for retrieving sample (and optionally full) test cases.
+pub struct RetrieveTestCases<T, C, F, K, S> {
     /// Problems or contests whose test cases should be retrieved.
-    pub targets: P::RetrieveTestCasesTargets,
+    pub targets: T,
     /// Credentials used when retrieving sample test cases.
-    pub credentials: P::RetrieveTestCasesCredentials,
+    pub credentials: C,
     /// When `Some`, requests full/system test cases in addition to samples (where supported).
-    pub full: Option<RetrieveFullTestCases<P>>,
+    pub full: Option<RetrieveFullTestCases<F>>,
     /// Storage used to read and persist session cookies.
-    pub cookie_storage: P::CookieStorage,
+    pub cookie_storage: K,
     /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
     /// Shell receiver for progress bars, warnings, and HTTP request/response callbacks.
@@ -274,9 +243,9 @@ pub struct RetrieveTestCases<P: Platform, S: Shell> {
 }
 
 /// Options for retrieving full/system test cases alongside [`RetrieveTestCases`].
-pub struct RetrieveFullTestCases<P: Platform> {
+pub struct RetrieveFullTestCases<C> {
     /// Credentials authorizing access to full test case files.
-    pub credentials: P::RetrieveFullTestCasesCredentials,
+    pub credentials: C,
 }
 
 /// Retrieved problem metadata and test suites returned by [`RetrieveTestCases`].
@@ -322,14 +291,14 @@ pub struct RetrieveTestCasesOutcomeProblemContest {
     pub submissions_url: Url,
 }
 
-/// Arguments for fetching the user's submission summaries on platform `P`.
-pub struct RetrieveSubmissionSummaries<P: Platform, S: Shell> {
+/// Arguments for fetching the user's submission summaries.
+pub struct RetrieveSubmissionSummaries<T, C, K, S> {
     /// Target contest whose submissions should be listed.
-    pub target: P::RetrieveSubmissionSummariesTarget,
+    pub target: T,
     /// Credentials required to view submissions.
-    pub credentials: P::RetrieveSubmissionSummariesCredentials,
+    pub credentials: C,
     /// Storage used to read and persist session cookies.
-    pub cookie_storage: P::CookieStorage,
+    pub cookie_storage: K,
     /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
     /// Shell receiver for warnings and HTTP request/response callbacks.
@@ -345,15 +314,15 @@ pub struct RetrieveTestCasesOutcomeProblemTextFiles {
     pub out: Option<String>,
 }
 
-/// Arguments for displaying and live-polling the user's submissions on platform `P`.
+/// Arguments for displaying and live-polling the user's submissions.
 #[derive(Debug, Serialize)]
-pub struct WatchSubmissions<P: Platform, S: Shell> {
+pub struct WatchSubmissions<T, C, K, S> {
     /// Target contest whose submissions should be watched.
-    pub target: P::WatchSubmissionsTarget,
+    pub target: T,
     /// Credentials required to view submissions.
-    pub credentials: P::WatchSubmissionsCredentials,
+    pub credentials: C,
     /// Storage used to read and persist session cookies.
-    pub cookie_storage: P::CookieStorage,
+    pub cookie_storage: K,
     /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
     /// Shell receiver for progress bars, ANSI output, and HTTP request/response callbacks.
@@ -374,13 +343,13 @@ impl AnsiColored {
     }
 }
 
-/// Arguments for submitting solution source code to a problem on platform `P`.
+/// Arguments for submitting solution source code to a problem.
 #[derive(Debug)]
-pub struct Submit<P: Platform, S: Shell> {
+pub struct Submit<T, C, K, S> {
     /// Problem to submit to.
-    pub target: P::SubmitTarget,
+    pub target: T,
     /// Credentials required to submit.
-    pub credentials: P::SubmitCredentials,
+    pub credentials: C,
     /// Platform-specific language or compiler identifier.
     pub language_id: String,
     /// Solution source code to submit.
@@ -388,7 +357,7 @@ pub struct Submit<P: Platform, S: Shell> {
     /// Whether to poll and display submission progress after submitting (where supported).
     pub watch_submission: bool,
     /// Storage used to read and persist session cookies.
-    pub cookie_storage: P::CookieStorage,
+    pub cookie_storage: K,
     /// Optional per-request HTTP timeout.
     pub timeout: Option<Duration>,
     /// Shell receiver for progress bars, warnings, and HTTP request/response callbacks.

@@ -4,10 +4,10 @@ use crate::{
         TestSuite,
     },
     web::{
-        Exec, Platform, ResponseExt as _, RetrieveFullTestCases, RetrieveTestCases,
-        RetrieveTestCasesOutcome, RetrieveTestCasesOutcomeProblem,
-        RetrieveTestCasesOutcomeProblemContest, RetrieveTestCasesOutcomeProblemTextFiles, Session,
-        SessionMut, Shell, Submit, SubmitOutcome, yukicoder::api::SessionMutExt as _,
+        Exec, ResponseExt as _, RetrieveFullTestCases, RetrieveTestCases, RetrieveTestCasesOutcome,
+        RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest,
+        RetrieveTestCasesOutcomeProblemTextFiles, Session, SessionMut, Shell, Submit,
+        SubmitOutcome, yukicoder::api::SessionMutExt as _,
     },
 };
 use anyhow::{Context as _, bail};
@@ -16,12 +16,12 @@ use either::Either;
 use indexmap::indexmap;
 use itertools::Itertools as _;
 use scraper::{ElementRef, Html, Node};
-use std::{collections::BTreeSet, convert::Infallible, hash::Hash, sync::LazyLock, time::Duration};
+use std::{collections::BTreeSet, hash::Hash, sync::LazyLock, time::Duration};
 use url::Url;
 
 static BASE_URL: LazyLock<Url> = lazy_url!("https://yukicoder.me");
 
-/// [`Platform`] implementation for yukicoder (`yukicoder.me`).
+/// Operations for yukicoder (`yukicoder.me`).
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
 pub enum Yukicoder {}
 
@@ -40,26 +40,28 @@ impl Yukicoder {
     }
 }
 
-impl Platform for Yukicoder {
-    type CookieStorage = ();
-    type LoginCredentials = Infallible;
-    type ParticipateTarget = Infallible;
-    type ParticipateCredentials = Infallible;
-    type RetrieveTestCasesTargets = YukicoderRetrieveTestCasesTargets;
-    type RetrieveTestCasesCredentials = ();
-    type RetrieveFullTestCasesCredentials = YukicoderRetrieveFullTestCasesCredentials;
-    type RetrieveSubmissionSummariesTarget = Infallible;
-    type RetrieveSubmissionSummariesCredentials = Infallible;
-    type WatchSubmissionsTarget = Infallible;
-    type WatchSubmissionsCredentials = Infallible;
-    type SubmitTarget = YukicoderSubmitTarget;
-    type SubmitCredentials = YukicoderSubmitCredentials;
-}
-
-impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Yukicoder {
+impl<S: Shell>
+    Exec<
+        RetrieveTestCases<
+            YukicoderRetrieveTestCasesTargets,
+            (),
+            YukicoderRetrieveFullTestCasesCredentials,
+            (),
+            S,
+        >,
+    > for Yukicoder
+{
     type Output = RetrieveTestCasesOutcome;
 
-    fn exec(args: RetrieveTestCases<Self, S>) -> anyhow::Result<RetrieveTestCasesOutcome> {
+    fn exec(
+        args: RetrieveTestCases<
+            YukicoderRetrieveTestCasesTargets,
+            (),
+            YukicoderRetrieveFullTestCasesCredentials,
+            (),
+            S,
+        >,
+    ) -> anyhow::Result<RetrieveTestCasesOutcome> {
         let RetrieveTestCases {
             targets,
             credentials: (),
@@ -142,10 +144,14 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Yukicoder {
     }
 }
 
-impl<S: Shell> Exec<Submit<Self, S>> for Yukicoder {
+impl<S: Shell> Exec<Submit<YukicoderSubmitTarget, YukicoderSubmitCredentials, (), S>>
+    for Yukicoder
+{
     type Output = SubmitOutcome;
 
-    fn exec(args: Submit<Self, S>) -> anyhow::Result<SubmitOutcome> {
+    fn exec(
+        args: Submit<YukicoderSubmitTarget, YukicoderSubmitCredentials, (), S>,
+    ) -> anyhow::Result<SubmitOutcome> {
         let Submit {
             target,
             credentials: YukicoderSubmitCredentials { api_key },

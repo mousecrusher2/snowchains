@@ -5,7 +5,7 @@ use crate::{
     },
     web::{
         AnsiColored, CaseConverted, CookieStorage, Exec, LowerCase, Participate,
-        ParticipateOutcome, Platform, ProblemInContest, ProblemsInContest, ResponseExt as _,
+        ParticipateOutcome, ProblemInContest, ProblemsInContest, ResponseExt as _,
         RetrieveSubmissionSummaries, RetrieveTestCases, RetrieveTestCasesOutcome,
         RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest, Session,
         SessionMut, Shell, Submit, SubmitOutcome, WatchSubmissions,
@@ -55,7 +55,7 @@ pub fn contest_id_from_url(url: &Url) -> anyhow::Result<String> {
         .with_context(|| "Could not extract contest ID of the problem")
 }
 
-/// [`Platform`] implementation for `atcoder.jp`.
+/// Operations for `atcoder.jp`.
 ///
 /// Operations that require authentication expect session cookies to be present in
 /// [`CookieStorage`]; username/password login is not supported.
@@ -77,26 +77,12 @@ impl Atcoder {
     }
 }
 
-impl Platform for Atcoder {
-    type CookieStorage = CookieStorage;
-    type LoginCredentials = Infallible;
-    type ParticipateTarget = AtcoderParticipateTarget;
-    type ParticipateCredentials = ();
-    type RetrieveTestCasesTargets = ProblemsInContest;
-    type RetrieveTestCasesCredentials = ();
-    type RetrieveFullTestCasesCredentials = Infallible;
-    type RetrieveSubmissionSummariesTarget = AtcoderRetrieveSubmissionSummariesTarget;
-    type RetrieveSubmissionSummariesCredentials = ();
-    type WatchSubmissionsTarget = AtcoderWatchSubmissionsTarget;
-    type WatchSubmissionsCredentials = ();
-    type SubmitTarget = ProblemInContest;
-    type SubmitCredentials = ();
-}
-
-impl<S: Shell> Exec<Participate<Self, S>> for Atcoder {
+impl<S: Shell> Exec<Participate<AtcoderParticipateTarget, (), CookieStorage, S>> for Atcoder {
     type Output = ParticipateOutcome;
 
-    fn exec(args: Participate<Self, S>) -> anyhow::Result<ParticipateOutcome> {
+    fn exec(
+        args: Participate<AtcoderParticipateTarget, (), CookieStorage, S>,
+    ) -> anyhow::Result<ParticipateOutcome> {
         let Participate {
             target: AtcoderParticipateTarget { contest },
             credentials: (),
@@ -111,10 +97,14 @@ impl<S: Shell> Exec<Participate<Self, S>> for Atcoder {
     }
 }
 
-impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder {
+impl<S: Shell> Exec<RetrieveTestCases<ProblemsInContest, (), Infallible, CookieStorage, S>>
+    for Atcoder
+{
     type Output = RetrieveTestCasesOutcome;
 
-    fn exec(args: RetrieveTestCases<Self, S>) -> anyhow::Result<RetrieveTestCasesOutcome> {
+    fn exec(
+        args: RetrieveTestCases<ProblemsInContest, (), Infallible, CookieStorage, S>,
+    ) -> anyhow::Result<RetrieveTestCasesOutcome> {
         let RetrieveTestCases {
             targets,
             credentials: (),
@@ -130,11 +120,20 @@ impl<S: Shell> Exec<RetrieveTestCases<Self, S>> for Atcoder {
     }
 }
 
-impl<S: Shell> Exec<RetrieveSubmissionSummaries<Self, S>> for Atcoder {
+impl<S: Shell>
+    Exec<
+        RetrieveSubmissionSummaries<AtcoderRetrieveSubmissionSummariesTarget, (), CookieStorage, S>,
+    > for Atcoder
+{
     type Output = AtcoderRetrieveSubmissionSummariesOutcome;
 
     fn exec(
-        args: RetrieveSubmissionSummaries<Self, S>,
+        args: RetrieveSubmissionSummaries<
+            AtcoderRetrieveSubmissionSummariesTarget,
+            (),
+            CookieStorage,
+            S,
+        >,
     ) -> anyhow::Result<AtcoderRetrieveSubmissionSummariesOutcome> {
         let RetrieveSubmissionSummaries {
             target: AtcoderRetrieveSubmissionSummariesTarget { contest },
@@ -159,10 +158,10 @@ impl<S: Shell> Exec<RetrieveSubmissionSummaries<Self, S>> for Atcoder {
     }
 }
 
-impl<S: Shell> Exec<Submit<Self, S>> for Atcoder {
+impl<S: Shell> Exec<Submit<ProblemInContest, (), CookieStorage, S>> for Atcoder {
     type Output = SubmitOutcome;
 
-    fn exec(args: Submit<Self, S>) -> anyhow::Result<SubmitOutcome> {
+    fn exec(args: Submit<ProblemInContest, (), CookieStorage, S>) -> anyhow::Result<SubmitOutcome> {
         let Submit {
             target,
             credentials: (),
@@ -250,10 +249,14 @@ impl<S: Shell> Exec<Submit<Self, S>> for Atcoder {
     }
 }
 
-impl<S: Shell> Exec<WatchSubmissions<Self, S>> for Atcoder {
+impl<S: Shell> Exec<WatchSubmissions<AtcoderWatchSubmissionsTarget, (), CookieStorage, S>>
+    for Atcoder
+{
     type Output = ();
 
-    fn exec(args: WatchSubmissions<Self, S>) -> anyhow::Result<()> {
+    fn exec(
+        args: WatchSubmissions<AtcoderWatchSubmissionsTarget, (), CookieStorage, S>,
+    ) -> anyhow::Result<()> {
         let WatchSubmissions {
             target: AtcoderWatchSubmissionsTarget { contest },
             credentials: (),
