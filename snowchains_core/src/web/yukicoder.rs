@@ -4,10 +4,10 @@ use crate::{
         TestSuite,
     },
     web::{
-        Exec, ResponseExt as _, RetrieveFullTestCases, RetrieveTestCases, RetrieveTestCasesOutcome,
+        ElementRefExt as _, ResponseExt as _, RetrieveTestCasesOutcome,
         RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest,
-        RetrieveTestCasesOutcomeProblemTextFiles, Session, SessionMut, Shell, Submit,
-        SubmitOutcome, yukicoder::api::SessionMutExt as _,
+        RetrieveTestCasesOutcomeProblemTextFiles, Session, SessionMut, Shell, SubmitOutcome,
+        yukicoder::api::SessionMutExt as _,
     },
 };
 use anyhow::{Context as _, bail};
@@ -15,80 +15,55 @@ use easy_ext::ext;
 use either::Either;
 use indexmap::indexmap;
 use itertools::Itertools as _;
-use scraper::{ElementRef, Html, Node};
-use std::{collections::BTreeSet, hash::Hash, sync::LazyLock, time::Duration};
+use scraper::Html;
+use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 use url::Url;
 
 static BASE_URL: LazyLock<Url> = lazy_url!("https://yukicoder.me");
 
-/// Operations for yukicoder (`yukicoder.me`).
-#[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
-pub enum Yukicoder {}
+/// Client for yukicoder (`yukicoder.me`).
+#[derive(Debug)]
+pub struct Yukicoder<S> {
+    sess: Session<S>,
+}
 
-impl Yukicoder {
-    /// Executes operation `A` against yukicoder.
+impl<S: Shell> Yukicoder<S> {
+    /// Creates a new client for yukicoder.
     ///
     /// # Errors
     ///
-    /// Returns an error if the operation fails, e.g. on a network error or an
-    /// unexpected response.
-    pub fn exec<A>(args: A) -> anyhow::Result<<Self as Exec<A>>::Output>
-    where
-        Self: Exec<A>,
-    {
-        <Self as Exec<_>>::exec(args)
+    /// Returns an error if the underlying HTTP client cannot be initialized.
+    pub fn new(timeout: Option<Duration>, shell: S) -> anyhow::Result<Self> {
+        Ok(Self {
+            sess: Session::new(timeout, None, shell)?,
+        })
     }
-}
 
-impl<S: Shell>
-    Exec<
-        RetrieveTestCases<
-            YukicoderRetrieveTestCasesTargets,
-            (),
-            YukicoderRetrieveFullTestCasesCredentials,
-            (),
-            S,
-        >,
-    > for Yukicoder
-{
-    type Output = RetrieveTestCasesOutcome;
-
-    fn exec(
-        args: RetrieveTestCases<
-            YukicoderRetrieveTestCasesTargets,
-            (),
-            YukicoderRetrieveFullTestCasesCredentials,
-            (),
-            S,
-        >,
+    /// Retrieves sample test cases (and full test cases when `full_api_key` is `Some`) for
+    /// `targets` from yukicoder.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any target problem or contest is invalid or cannot be found, an
+    /// HTTP/API request fails, or a problem page cannot be parsed.
+    pub fn retrieve_test_cases(
+        self,
+        targets: &YukicoderRetrieveTestCasesTargets,
+        full_api_key: Option<&str>,
     ) -> anyhow::Result<RetrieveTestCasesOutcome> {
-        let RetrieveTestCases {
-            targets,
-            credentials: (),
-            full,
-            cookie_storage: (),
-            timeout,
-            shell,
-        } = args;
-
-        let mut sess = Session::new(timeout, None, shell)?;
-
+        let Self { mut sess } = self;
         let mut outcome = retrieve_samples(&mut sess, targets)?;
 
-        if let Some(RetrieveFullTestCases {
-            credentials: YukicoderRetrieveFullTestCasesCredentials { api_key },
-        }) = full
-        {
+        if let Some(api_key) = full_api_key {
             for outcome_problem in &mut outcome.problems {
                 let problem_id = outcome_problem
                     .screen_name
-                    .as_ref()
-                    .expect("should be preset")
-                    .parse()
-                    .expect("should be integer");
+                    .as_deref()
+                    .with_context(|| "missing problem ID")?
+                    .parse()?;
 
                 let in_file_names =
-                    sess.get_test_case_files_by_problem_id(&api_key, problem_id, api::Which::In)?;
+                    sess.get_test_case_files_by_problem_id(api_key, problem_id, api::Which::In)?;
 
                 let in_contents = super::download_with_progress(
                     sess.shell.progress_draw_target(),
@@ -96,7 +71,7 @@ impl<S: Shell>
                         .iter()
                         .map(|file_name| {
                             let req = sess.get_test_case_file_by_problem_id(
-                                &api_key,
+                                api_key,
                                 problem_id,
                                 api::Which::In,
                                 file_name,
@@ -107,7 +82,7 @@ impl<S: Shell>
                 )?;
 
                 let out_file_names =
-                    sess.get_test_case_files_by_problem_id(&api_key, problem_id, api::Which::Out)?;
+                    sess.get_test_case_files_by_problem_id(api_key, problem_id, api::Which::Out)?;
 
                 let out_contents = super::download_with_progress(
                     sess.shell.progress_draw_target(),
@@ -115,7 +90,7 @@ impl<S: Shell>
                         .iter()
                         .map(|file_name| {
                             let req = sess.get_test_case_file_by_problem_id(
-                                &api_key,
+                                api_key,
                                 problem_id,
                                 api::Which::Out,
                                 file_name,
@@ -142,32 +117,21 @@ impl<S: Shell>
 
         Ok(outcome)
     }
-}
 
-impl<S: Shell> Exec<Submit<YukicoderSubmitTarget, YukicoderSubmitCredentials, (), S>>
-    for Yukicoder
-{
-    type Output = SubmitOutcome;
-
-    fn exec(
-        args: Submit<YukicoderSubmitTarget, YukicoderSubmitCredentials, (), S>,
+    /// Submits `code` for `target` on yukicoder using `api_key`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `target` is invalid or cannot be found, the submission is rejected, or
+    /// an HTTP/API request fails.
+    pub fn submit(
+        self,
+        target: &YukicoderSubmitTarget,
+        language_id: &str,
+        code: &str,
+        api_key: &str,
     ) -> anyhow::Result<SubmitOutcome> {
-        let Submit {
-            target,
-            credentials: YukicoderSubmitCredentials { api_key },
-            language_id,
-            code,
-            watch_submission,
-            cookie_storage: (),
-            timeout,
-            mut shell,
-        } = args;
-
-        if watch_submission {
-            shell.warn("`watch_submissions` in yukicoder is not yet supported")?;
-        }
-
-        let mut sess = Session::new(timeout, None, shell)?;
+        let Self { mut sess } = self;
 
         let problem_id = match target.parse()? {
             Either::Left(url) => match parse_problem_url(&url)? {
@@ -200,12 +164,7 @@ impl<S: Shell> Exec<Submit<YukicoderSubmitTarget, YukicoderSubmitCredentials, ()
             }
         };
 
-        match sess.submit_problem_by_problem_id(
-            &api_key,
-            problem_id,
-            language_id.as_ref(),
-            code.as_ref(),
-        )? {
+        match sess.submit_problem_by_problem_id(api_key, problem_id, language_id, code)? {
             Ok(submission_id) => Ok(SubmitOutcome {
                 problem_screen_name: Some(problem_id.to_string()),
                 submission_url: url!("/submissions/{}", submission_id),
@@ -218,7 +177,7 @@ impl<S: Shell> Exec<Submit<YukicoderSubmitTarget, YukicoderSubmitCredentials, ()
     }
 }
 
-/// Target problems for [`RetrieveTestCases`] on [`Yukicoder`].
+/// Target problems for [`Yukicoder::retrieve_test_cases`].
 #[derive(Debug)]
 pub enum YukicoderRetrieveTestCasesTargets {
     /// Problems identified by their yukicoder problem numbers (e.g. `"1"`).
@@ -230,14 +189,7 @@ pub enum YukicoderRetrieveTestCasesTargets {
     Urls(BTreeSet<Url>),
 }
 
-/// Credentials for [`RetrieveFullTestCases`] on [`Yukicoder`].
-#[derive(Debug)]
-pub struct YukicoderRetrieveFullTestCasesCredentials {
-    /// Bearer API token for yukicoder used to list and download full test case files.
-    pub api_key: String,
-}
-
-/// Target problem for [`Submit`] on [`Yukicoder`].
+/// Target problem for [`Yukicoder::submit`].
 #[derive(Debug)]
 pub enum YukicoderSubmitTarget {
     /// Problem identified by a `/problems/no/<no>` or `/problems/<id>` URL on `yukicoder.me`.
@@ -257,13 +209,6 @@ impl YukicoderSubmitTarget {
             }
         }
     }
-}
-
-/// Credentials for [`Submit`] on [`Yukicoder`].
-#[derive(Debug)]
-pub struct YukicoderSubmitCredentials {
-    /// Bearer API token for yukicoder used to submit solutions via the REST API.
-    pub api_key: String,
 }
 
 fn parse_problem_no(s: &str) -> anyhow::Result<u64> {
@@ -297,7 +242,7 @@ fn parse_problem_url(url: &Url) -> anyhow::Result<Either<u64, u64>> {
 #[expect(clippy::too_many_lines)]
 fn retrieve_samples(
     mut sess: impl SessionMut,
-    targets: YukicoderRetrieveTestCasesTargets,
+    targets: &YukicoderRetrieveTestCasesTargets,
 ) -> anyhow::Result<RetrieveTestCasesOutcome> {
     fn retrieve_samples(
         mut sess: impl SessionMut,
@@ -320,7 +265,7 @@ fn retrieve_samples(
 
     match targets {
         YukicoderRetrieveTestCasesTargets::ProblemNos(problem_nos) => {
-            for problem_no in &problem_nos {
+            for problem_no in problem_nos {
                 let problem_no = parse_problem_no(problem_no)?;
 
                 let (url, test_suite) = retrieve_samples(&mut sess, problem_no)?;
@@ -340,12 +285,13 @@ fn retrieve_samples(
             }
         }
         YukicoderRetrieveTestCasesTargets::Contest(contest_id, problem_indexes) => {
-            let contest_id = parse_contest_id(&contest_id)?;
+            let contest_id = parse_contest_id(contest_id)?;
 
             let problem_indexes = problem_indexes
+                .as_ref()
                 .map(|problem_indexes| {
                     problem_indexes
-                        .into_iter()
+                        .iter()
                         .map(|problem_index| {
                             match *problem_index
                                 .to_ascii_uppercase()
@@ -412,7 +358,7 @@ fn retrieve_samples(
                     no,
                     problem_id,
                     title,
-                } = match parse_problem_url(&url)? {
+                } = match parse_problem_url(url)? {
                     Either::Left(problem_no) => sess.get_problem_by_problem_no(problem_no)?,
                     Either::Right(problem_id) => sess.get_problem_by_problem_id(problem_id)?,
                 };
@@ -422,7 +368,7 @@ fn retrieve_samples(
                 outcome.problems.push(RetrieveTestCasesOutcomeProblem {
                     contest: None,
                     index: no.to_string(),
-                    url,
+                    url: url.clone(),
                     screen_name: Some(problem_id.to_string()),
                     display_name: title.clone(),
                     test_suite,
@@ -448,20 +394,6 @@ impl Html {
                 relative_error: Option<PositiveFinite<f64>>,
                 absolute_error: Option<PositiveFinite<f64>>,
             },
-        }
-
-        #[ext]
-        impl ElementRef<'_> {
-            fn fold_text_and_br(&self) -> String {
-                self.children().fold(String::new(), |mut ret, node| {
-                    match node.value() {
-                        Node::Text(t) => ret += t,
-                        Node::Element(e) if e.name() == "br" => ret.push('\n'),
-                        _ => {}
-                    }
-                    ret
-                })
-            }
         }
 
         let (timelimit, kind) = self

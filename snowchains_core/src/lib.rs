@@ -59,3 +59,17 @@ macro_rules! _color_spec_inner {
 pub mod judge;
 pub mod testsuite;
 pub mod web;
+
+pub(crate) fn align_left(s: &str, n: usize) -> String {
+    use unicode_width::UnicodeWidthStr as _;
+
+    let spaces = n.saturating_sub(s.width());
+    s.chars().chain(itertools::repeat_n(' ', spaces)).collect()
+}
+
+pub(crate) fn align_right(s: &str, n: usize) -> String {
+    use unicode_width::UnicodeWidthStr as _;
+
+    let spaces = n.saturating_sub(s.width());
+    itertools::repeat_n(' ', spaces).chain(s.chars()).collect()
+}

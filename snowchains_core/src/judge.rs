@@ -1,6 +1,9 @@
 //! Local solution execution and output judging against batch test cases.
 
-use crate::testsuite::{BatchTestCase, CheckerShell, ExpectedOutput};
+use crate::{
+    align_left, align_right,
+    testsuite::{BatchTestCase, CheckerShell, ExpectedOutput},
+};
 use anyhow::{anyhow, bail};
 use futures_util::{FutureExt as _, select};
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
@@ -441,16 +444,6 @@ pub fn judge<C: 'static + Future<Output = tokio::io::Result<()>> + Send>(
         ProgressStyle::default_spinner()
             .template(template.as_ref())
             .unwrap()
-    }
-
-    fn align_left(s: &str, n: usize) -> String {
-        let spaces = n.saturating_sub(s.width());
-        s.chars().chain(itertools::repeat_n(' ', spaces)).collect()
-    }
-
-    fn align_right(s: &str, n: usize) -> String {
-        let spaces = n.saturating_sub(s.width());
-        itertools::repeat_n(' ', spaces).chain(s.chars()).collect()
     }
 
     let cmd = Arc::new(cmd.clone());

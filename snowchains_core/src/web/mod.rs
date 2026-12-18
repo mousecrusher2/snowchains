@@ -61,22 +61,16 @@ mod yukicoder;
 
 pub use crate::web::{
     atcoder::{
-        Atcoder, AtcoderParticipateTarget, AtcoderRetrieveSubmissionSummariesOutcome,
-        AtcoderRetrieveSubmissionSummariesTarget, AtcoderWatchSubmissionsTarget,
+        Atcoder, AtcoderRetrieveSubmissionSummariesOutcome,
         contest_id_from_url as atcoder_contest_id,
     },
     codeforces::{
-        Codeforces, CodeforcesLoginCredentials, CodeforcesParticipateCredentials,
-        CodeforcesParticipateTarget, CodeforcesRetrieveSampleTestCasesCredentials,
-        CodeforcesSubmitCredentials, contest_id_from_url as codeforces_contest_id,
+        Codeforces, CodeforcesSubmitCredentials, contest_id_from_url as codeforces_contest_id,
     },
-    yukicoder::{
-        Yukicoder, YukicoderRetrieveFullTestCasesCredentials, YukicoderRetrieveTestCasesTargets,
-        YukicoderSubmitCredentials, YukicoderSubmitTarget,
-    },
+    yukicoder::{Yukicoder, YukicoderRetrieveTestCasesTargets, YukicoderSubmitTarget},
 };
 
-use crate::testsuite::TestSuite;
+use crate::{align_left, testsuite::TestSuite};
 use anyhow::{Context as _, anyhow, bail};
 use cookie_store::CookieStore;
 use derive_more::{Display, From};
@@ -86,7 +80,7 @@ use indexmap::IndexMap;
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 use itertools::Itertools as _;
 use reqwest::{Method, StatusCode, header, redirect::Policy};
-use scraper::Html;
+use scraper::{ElementRef, Html, Node};
 use serde::{Deserialize, Serialize, Serializer};
 use std::{
     any,
@@ -94,14 +88,13 @@ use std::{
     cell::RefCell,
     collections::BTreeSet,
     fmt,
-    fs::File,
+    fs::{File, OpenOptions},
     hash::Hash,
     io::{self, BufReader, Seek as _, SeekFrom},
     marker::PhantomData,
     ops::{Deref, RangeFull, RangeInclusive},
     path::{Path, PathBuf},
     str,
-    sync::Mutex,
     time::Duration,
 };
 use strum::EnumString;
@@ -167,32 +160,7 @@ impl PlatformKind {
     }
 }
 
-/// Execution of a platform operation `A` (such as [`RetrieveTestCases`] or [`Submit`]).
-pub trait Exec<A>: Sized {
-    /// Output produced when the operation succeeds.
-    type Output;
-    /// Executes the operation described by `args`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the operation fails, e.g. on a network error or an
-    /// unexpected response.
-    fn exec(args: A) -> anyhow::Result<Self::Output>;
-}
-
-/// Arguments for logging in to a platform.
-pub struct Login<C, K, S> {
-    /// Authentication credentials for the platform.
-    pub credentials: C,
-    /// Storage used to read and persist session cookies.
-    pub cookie_storage: K,
-    /// Optional per-request HTTP timeout.
-    pub timeout: Option<Duration>,
-    /// Shell receiver for warnings and HTTP request/response callbacks.
-    pub shell: S,
-}
-
-/// Result of a [`Login`] operation.
+/// Result of a login operation.
 #[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Deserialize, Serialize)]
 pub enum LoginOutcome {
     /// Logged in using the supplied credentials.
@@ -201,21 +169,7 @@ pub enum LoginOutcome {
     AlreadyLoggedIn,
 }
 
-/// Arguments for registering participation in a contest.
-pub struct Participate<T, C, K, S> {
-    /// Contest to register for.
-    pub target: T,
-    /// Credentials required to register.
-    pub credentials: C,
-    /// Storage used to read and persist session cookies.
-    pub cookie_storage: K,
-    /// Optional per-request HTTP timeout.
-    pub timeout: Option<Duration>,
-    /// Shell receiver for warnings and HTTP request/response callbacks.
-    pub shell: S,
-}
-
-/// Result of a [`Participate`] operation.
+/// Result of a contest participation registration operation.
 #[derive(Debug, Clone, Copy, From, Serialize)]
 pub enum ParticipateOutcome {
     /// Registered for the contest.
@@ -226,29 +180,7 @@ pub enum ParticipateOutcome {
     ContestIsFinished,
 }
 
-/// Arguments for retrieving sample (and optionally full) test cases.
-pub struct RetrieveTestCases<T, C, F, K, S> {
-    /// Problems or contests whose test cases should be retrieved.
-    pub targets: T,
-    /// Credentials used when retrieving sample test cases.
-    pub credentials: C,
-    /// When `Some`, requests full/system test cases in addition to samples (where supported).
-    pub full: Option<RetrieveFullTestCases<F>>,
-    /// Storage used to read and persist session cookies.
-    pub cookie_storage: K,
-    /// Optional per-request HTTP timeout.
-    pub timeout: Option<Duration>,
-    /// Shell receiver for progress bars, warnings, and HTTP request/response callbacks.
-    pub shell: S,
-}
-
-/// Options for retrieving full/system test cases alongside [`RetrieveTestCases`].
-pub struct RetrieveFullTestCases<C> {
-    /// Credentials authorizing access to full test case files.
-    pub credentials: C,
-}
-
-/// Retrieved problem metadata and test suites returned by [`RetrieveTestCases`].
+/// Retrieved problem metadata and test suites.
 #[non_exhaustive]
 #[derive(Debug, Serialize)]
 pub struct RetrieveTestCasesOutcome {
@@ -272,8 +204,7 @@ pub struct RetrieveTestCasesOutcomeProblem {
     pub display_name: String,
     /// Extracted sample test suite and judging settings.
     pub test_suite: TestSuite,
-    /// Downloaded full test case files keyed by file name (populated when
-    /// [`RetrieveTestCases::full`] is used).
+    /// Downloaded full test case files keyed by file name.
     pub text_files: IndexMap<String, RetrieveTestCasesOutcomeProblemTextFiles>,
 }
 
@@ -291,20 +222,6 @@ pub struct RetrieveTestCasesOutcomeProblemContest {
     pub submissions_url: Url,
 }
 
-/// Arguments for fetching the user's submission summaries.
-pub struct RetrieveSubmissionSummaries<T, C, K, S> {
-    /// Target contest whose submissions should be listed.
-    pub target: T,
-    /// Credentials required to view submissions.
-    pub credentials: C,
-    /// Storage used to read and persist session cookies.
-    pub cookie_storage: K,
-    /// Optional per-request HTTP timeout.
-    pub timeout: Option<Duration>,
-    /// Shell receiver for warnings and HTTP request/response callbacks.
-    pub shell: S,
-}
-
 /// Input and optional expected output file contents for a single full test case.
 #[derive(Debug, Serialize)]
 pub struct RetrieveTestCasesOutcomeProblemTextFiles {
@@ -312,21 +229,6 @@ pub struct RetrieveTestCasesOutcomeProblemTextFiles {
     pub r#in: String,
     /// Contents of the expected output file, if present.
     pub out: Option<String>,
-}
-
-/// Arguments for displaying and live-polling the user's submissions.
-#[derive(Debug, Serialize)]
-pub struct WatchSubmissions<T, C, K, S> {
-    /// Target contest whose submissions should be watched.
-    pub target: T,
-    /// Credentials required to view submissions.
-    pub credentials: C,
-    /// Storage used to read and persist session cookies.
-    pub cookie_storage: K,
-    /// Optional per-request HTTP timeout.
-    pub timeout: Option<Duration>,
-    /// Shell receiver for progress bars, ANSI output, and HTTP request/response callbacks.
-    pub shell: S,
 }
 
 struct AnsiColored(Vec<u8>);
@@ -343,28 +245,7 @@ impl AnsiColored {
     }
 }
 
-/// Arguments for submitting solution source code to a problem.
-#[derive(Debug)]
-pub struct Submit<T, C, K, S> {
-    /// Problem to submit to.
-    pub target: T,
-    /// Credentials required to submit.
-    pub credentials: C,
-    /// Platform-specific language or compiler identifier.
-    pub language_id: String,
-    /// Solution source code to submit.
-    pub code: String,
-    /// Whether to poll and display submission progress after submitting (where supported).
-    pub watch_submission: bool,
-    /// Storage used to read and persist session cookies.
-    pub cookie_storage: K,
-    /// Optional per-request HTTP timeout.
-    pub timeout: Option<Duration>,
-    /// Shell receiver for progress bars, warnings, and HTTP request/response callbacks.
-    pub shell: S,
-}
-
-/// Metadata returned after a successful [`Submit`] operation.
+/// Metadata returned after a successful solution submission.
 #[non_exhaustive]
 #[derive(Debug, Serialize)]
 pub struct SubmitOutcome {
@@ -410,11 +291,16 @@ pub enum ProblemInContest {
     },
 }
 
-/// Persistent HTTP cookie store backed by an update callback.
+/// Persistent HTTP cookie store backed by a JSON Lines file.
 pub struct CookieStorage {
     cookie_store: CookieStore,
-    #[expect(clippy::type_complexity)]
-    on_update: Box<dyn Fn(&CookieStore) -> anyhow::Result<()>>,
+    path: PathBuf,
+}
+
+impl fmt::Debug for CookieStorage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CookieStorage").finish_non_exhaustive()
+    }
 }
 
 impl CookieStorage {
@@ -425,86 +311,136 @@ impl CookieStorage {
     ///
     /// Returns an error if the existing cookie file cannot be loaded.
     pub fn with_jsonl<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
-        #[derive(Debug)]
-        struct LazyLockedFile {
-            path: PathBuf,
-            file: Mutex<Option<File>>,
-        }
-
-        impl LazyLockedFile {
-            fn new(path: &Path) -> Self {
-                Self {
-                    path: path.to_owned(),
-                    file: Mutex::new(None),
-                }
-            }
-
-            fn overwrite(
-                &self,
-                f: impl FnOnce(&mut File) -> anyhow::Result<()>,
-            ) -> anyhow::Result<()> {
-                let Self { path, file } = self;
-
-                let mut file = file.lock().unwrap();
-
-                let new_file = if file.is_none() {
-                    if let Some(parent) = path.parent()
-                        && !parent.exists()
-                    {
-                        std::fs::create_dir_all(parent)
-                            .with_context(|| format!("Could not create `{}`", parent.display()))?;
-                    }
-
-                    let new_file = File::create(path)
-                        .with_context(|| format!("Could not open `{}`", path.display()))?;
-
-                    new_file
-                        .try_lock()
-                        .with_context(|| format!("Could not lock `{}`", path.display()))?;
-
-                    Some(new_file)
-                } else {
-                    None
-                };
-
-                let file = file.get_or_insert_with(|| new_file.unwrap());
-
-                file.seek(SeekFrom::Start(0))
-                    .and_then(|_| file.set_len(0))
-                    .map_err(Into::into)
-                    .and_then(|()| f(file))
-                    .and_then(|()| file.sync_data().map_err(Into::into))
-                    .with_context(|| format!("Could not write `{}`", path.display()))
-            }
-        }
-
         let path = path.as_ref();
 
         // Keep the legacy JSON Lines format so that existing cookie files remain loadable.
         #[expect(deprecated)]
-        let cookie_store = if path.exists() {
-            File::open(path)
-                .map_err(anyhow::Error::from)
-                .and_then(|h| CookieStore::load_json(BufReader::new(h)).map_err(|e| anyhow!("{e}")))
-                .with_context(|| format!("Could not load cookies from `{}`", path.display()))?
-        } else {
-            CookieStore::default()
+        let cookie_store = match File::open(path) {
+            Ok(file) => (|| -> anyhow::Result<_> {
+                file.lock_shared()?;
+                CookieStore::load_json(BufReader::new(file)).map_err(|e| anyhow!("{e}"))
+            })()
+            .with_context(|| format!("Could not load cookies from `{}`", path.display()))?,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => CookieStore::default(),
+            Err(err) => {
+                return Err(err)
+                    .with_context(|| format!("Could not load cookies from `{}`", path.display()));
+            }
         };
-
-        let file = LazyLockedFile::new(path);
-
-        let on_update = Box::new(move |cookie_store: &CookieStore| -> _ {
-            file.overwrite(|file| {
-                #[expect(deprecated)]
-                cookie_store.save_json(file).map_err(|e| anyhow!("{e}"))?;
-                Ok(())
-            })
-        });
 
         Ok(Self {
             cookie_store,
-            on_update,
+            path: path.to_owned(),
         })
+    }
+
+    fn apply_cookies(
+        &mut self,
+        cookies: Vec<cookie_store::Cookie<'static>>,
+        url: &Url,
+    ) -> anyhow::Result<()> {
+        if cookies.is_empty() {
+            return Ok(());
+        }
+
+        if let Some(parent) = self.path.parent()
+            && !parent.as_os_str().is_empty()
+            && !parent.exists()
+        {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("Could not create `{}`", parent.display()))?;
+        }
+
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+
+            // The file holds session cookies: keep it private to the owner from creation on.
+            options.mode(0o600);
+        }
+
+        let mut file = options
+            .open(&self.path)
+            .with_context(|| format!("Could not open `{}`", self.path.display()))?;
+
+        file.lock()
+            .with_context(|| format!("Could not lock `{}`", self.path.display()))?;
+
+        // `mode` above applies only to newly created files: tighten existing ones as well.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+
+            let mode = file
+                .metadata()
+                .with_context(|| format!("Could not stat `{}`", self.path.display()))?
+                .permissions()
+                .mode();
+
+            if mode & 0o077 != 0 {
+                file.set_permissions(std::fs::Permissions::from_mode(mode & 0o700))
+                    .with_context(|| {
+                        format!("Could not set permissions of `{}`", self.path.display())
+                    })?;
+            }
+        }
+
+        #[expect(deprecated)]
+        let mut disk_store = if file
+            .metadata()
+            .with_context(|| format!("Could not stat `{}`", self.path.display()))?
+            .len()
+            == 0
+        {
+            CookieStore::default()
+        } else {
+            CookieStore::load_json(BufReader::new(&mut file))
+                .map_err(|e| anyhow!("{e}"))
+                .with_context(|| format!("Could not load cookies from `{}`", self.path.display()))?
+        };
+
+        for cookie in &cookies {
+            insert_cookie(&mut disk_store, cookie.clone(), url)?;
+        }
+
+        (|| -> anyhow::Result<()> {
+            file.set_len(0)?;
+            file.seek(SeekFrom::Start(0))?;
+            #[expect(deprecated)]
+            disk_store
+                .save_json(&mut file)
+                .map_err(|e| anyhow!("{e}"))?;
+            file.sync_data()?;
+            Ok(())
+        })()
+        .with_context(|| format!("Could not write `{}`", self.path.display()))?;
+
+        for cookie in cookies {
+            insert_cookie(&mut self.cookie_store, cookie, url)?;
+        }
+
+        Ok(())
+    }
+}
+
+/// Inserts `cookie` into `store`.
+///
+/// An already expired cookie removes the stored one. If `store` has no such cookie, as when the
+/// in-memory store and the file disagree because another process changed the file, there is
+/// nothing to remove and `CookieStore::insert` reports [`CookieError::Expired`]: that is not an
+/// error here.
+///
+/// [`CookieError::Expired`]: cookie_store::CookieError::Expired
+fn insert_cookie(
+    store: &mut CookieStore,
+    cookie: cookie_store::Cookie<'static>,
+    url: &Url,
+) -> anyhow::Result<()> {
+    match store.insert(cookie, url) {
+        Ok(_) | Err(cookie_store::CookieError::Expired) => Ok(()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -654,6 +590,7 @@ pub enum StatusCodeColor {
     Unknown,
 }
 
+#[derive(Debug)]
 struct Session<S> {
     async_client: reqwest::Client,
     blocking_client: reqwest::blocking::Client,
@@ -853,21 +790,19 @@ impl<S: Shell> SessionRequestBuilder<'_, S> {
         sess.shell
             .on_response(&res, colorize_status_code(res.status()))?;
 
-        if let Some(CookieStorage {
-            cookie_store,
-            on_update,
-        }) = &mut sess.cookie_storage
-        {
-            for set_cookie in res.headers().get_all(header::SET_COOKIE) {
-                let set_cookie =
-                    str::from_utf8(set_cookie.as_bytes()).map_err(|e| anyhow!("{e}: {url}"))?;
-                let cookie = cookie_store::Cookie::parse(set_cookie, &url)?.into_owned();
-                cookie_store.insert(cookie, &url)?;
-            }
+        if let Some(cookie_storage) = &mut sess.cookie_storage {
+            let cookies = res
+                .headers()
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .map(|set_cookie| {
+                    let set_cookie =
+                        str::from_utf8(set_cookie.as_bytes()).map_err(|e| anyhow!("{e}: {url}"))?;
+                    Ok(cookie_store::Cookie::parse(set_cookie, &url)?.into_owned())
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?;
 
-            if res.headers().contains_key(header::SET_COOKIE) {
-                (on_update)(cookie_store)?;
-            }
+            cookie_storage.apply_cookies(cookies, &url)?;
         }
 
         Ok(res)
@@ -1007,6 +942,20 @@ where
     }
 }
 
+#[ext(ElementRefExt)]
+impl ElementRef<'_> {
+    fn fold_text_and_br(&self) -> String {
+        self.children().fold(String::new(), |mut ret, node| {
+            match node.value() {
+                Node::Text(t) => ret += t,
+                Node::Element(e) if e.name() == "br" => ret.push('\n'),
+                _ => {}
+            }
+            ret
+        })
+    }
+}
+
 // https://github.com/rust-lang/rust-clippy/issues/5991
 fn download_with_progress(
     draw_target: ProgressDrawTarget,
@@ -1014,11 +963,6 @@ fn download_with_progress(
 ) -> anyhow::Result<Vec<String>> {
     fn progress_style(template: &str) -> ProgressStyle {
         ProgressStyle::default_bar().template(template).unwrap()
-    }
-
-    fn align_left(s: &str, n: usize) -> String {
-        let spaces = n.saturating_sub(s.width());
-        s.chars().chain(itertools::repeat_n(' ', spaces)).collect()
     }
 
     let rt = Runtime::new()?;
@@ -1071,4 +1015,184 @@ fn download_with_progress(
         .into_iter()
         .map(|result| String::from_utf8(result??).with_context(|| "Invalid UTF-8 content"))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CookieStorage;
+    use std::{
+        fs::{self, OpenOptions},
+        sync::mpsc,
+        thread,
+        time::Duration,
+    };
+    use url::Url;
+
+    #[test]
+    fn cookie_storage_waits_for_lock_and_does_not_truncate_while_locked() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("cookies.jsonl");
+        let url = Url::parse("https://atcoder.jp")?;
+
+        let mut first = CookieStorage::with_jsonl(&path)?;
+        let cookie1 =
+            cookie_store::Cookie::parse("REVEL_SESSION=first-token; Max-Age=3600; Path=/", &url)?
+                .into_owned();
+        first.apply_cookies(vec![cookie1.clone()], &url)?;
+
+        // `first` is still alive, yet a second storage can read and persist to the same file.
+        let mut second = CookieStorage::with_jsonl(&path)?;
+        let cookie2 =
+            cookie_store::Cookie::parse("REVEL_SESSION=second-token; Max-Age=3600; Path=/", &url)?
+                .into_owned();
+        second.apply_cookies(vec![cookie2], &url)?;
+
+        let saved_len = fs::metadata(&path)?.len();
+        assert!(saved_len > 0);
+        assert!(fs::read_to_string(&path)?.contains("second-token"));
+
+        // Hold an exclusive lock on the file while another thread attempts to persist `first`.
+        let locked = OpenOptions::new().read(true).write(true).open(&path)?;
+        locked.lock()?;
+
+        let (started_tx, started_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let writer = thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            let res = first.apply_cookies(vec![cookie1], &url);
+            done_tx.send(()).unwrap();
+            res
+        });
+
+        started_rx.recv()?;
+        thread::sleep(Duration::from_millis(30));
+
+        // The writer must still be waiting on `lock()` and must not have truncated the file yet.
+        assert!(done_rx.try_recv().is_err());
+        assert_eq!(locked.metadata()?.len(), saved_len);
+
+        drop(locked);
+        writer.join().unwrap()?;
+
+        assert!(fs::read_to_string(&path)?.contains("first-token"));
+        Ok(())
+    }
+
+    #[test]
+    fn cookie_storage_preserves_external_updates_and_applies_deletions() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("cookies.jsonl");
+        let atcoder_url = Url::parse("https://atcoder.jp")?;
+        let cf_url = Url::parse("https://codeforces.com")?;
+
+        // Both instances load the cookie file before either writes.
+        let mut atcoder = CookieStorage::with_jsonl(&path)?;
+        let mut codeforces = CookieStorage::with_jsonl(&path)?;
+
+        let atcoder_cookie = cookie_store::Cookie::parse(
+            "REVEL_SESSION=atcoder-token; Max-Age=3600; Path=/",
+            &atcoder_url,
+        )?
+        .into_owned();
+        atcoder.apply_cookies(vec![atcoder_cookie], &atcoder_url)?;
+
+        let cf_cookie =
+            cookie_store::Cookie::parse("X-User=cf-token; Max-Age=3600; Path=/", &cf_url)?
+                .into_owned();
+        codeforces.apply_cookies(vec![cf_cookie], &cf_url)?;
+
+        let saved = fs::read_to_string(&path)?;
+        assert!(saved.contains("atcoder-token"));
+        assert!(saved.contains("cf-token"));
+
+        // Deleting a cookie via `Max-Age=0` removes only that cookie while keeping others.
+        let delete_atcoder =
+            cookie_store::Cookie::parse("REVEL_SESSION=; Max-Age=0; Path=/", &atcoder_url)?
+                .into_owned();
+        atcoder.apply_cookies(vec![delete_atcoder], &atcoder_url)?;
+
+        let saved_after_delete = fs::read_to_string(&path)?;
+        assert!(!saved_after_delete.contains("atcoder-token"));
+        assert!(saved_after_delete.contains("cf-token"));
+        Ok(())
+    }
+
+    #[test]
+    fn cookie_storage_accepts_deletions_of_cookies_it_or_the_file_lacks() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("cookies.jsonl");
+        let url = Url::parse("https://atcoder.jp")?;
+        let deletion = || -> anyhow::Result<_> {
+            Ok(
+                cookie_store::Cookie::parse("REVEL_SESSION=; Max-Age=0; Path=/", &url)?
+                    .into_owned(),
+            )
+        };
+
+        // `early` loads the file before the cookie is written to it.
+        let mut early = CookieStorage::with_jsonl(&path)?;
+
+        let mut holder = CookieStorage::with_jsonl(&path)?;
+        let cookie =
+            cookie_store::Cookie::parse("REVEL_SESSION=session-token; Max-Age=3600; Path=/", &url)?
+                .into_owned();
+        holder.apply_cookies(vec![cookie], &url)?;
+
+        // Only the file has the cookie.
+        early.apply_cookies(vec![deletion()?], &url)?;
+        assert!(!fs::read_to_string(&path)?.contains("session-token"));
+
+        // Only the in-memory store has the cookie.
+        holder.apply_cookies(vec![deletion()?], &url)?;
+        assert_eq!(holder.cookie_store.iter_unexpired().count(), 0);
+
+        // Neither has the cookie.
+        CookieStorage::with_jsonl(&path)?.apply_cookies(vec![deletion()?], &url)?;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cookie_storage_keeps_the_file_private() -> anyhow::Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir()?;
+        let url = Url::parse("https://atcoder.jp")?;
+        let cookie = || -> anyhow::Result<_> {
+            Ok(
+                cookie_store::Cookie::parse("REVEL_SESSION=token; Max-Age=3600; Path=/", &url)?
+                    .into_owned(),
+            )
+        };
+        let mode = |path: &std::path::Path| -> anyhow::Result<_> {
+            Ok(fs::metadata(path)?.permissions().mode() & 0o777)
+        };
+
+        let path = dir.path().join("cookies.jsonl");
+
+        // A new file is created private to the owner.
+        CookieStorage::with_jsonl(&path)?.apply_cookies(vec![cookie()?], &url)?;
+        assert_eq!(mode(&path)?, 0o600);
+
+        // An existing file readable by others is made private on the next write.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644))?;
+        CookieStorage::with_jsonl(&path)?.apply_cookies(vec![cookie()?], &url)?;
+        assert_eq!(mode(&path)?, 0o600);
+        Ok(())
+    }
+
+    #[test]
+    fn cookie_storage_debug_redacts_cookies() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut storage = CookieStorage::with_jsonl(dir.path().join("cookies.jsonl"))?;
+        let url = Url::parse("https://atcoder.jp")?;
+        let cookie =
+            cookie_store::Cookie::parse("REVEL_SESSION=super-secret-cookie; Path=/", &url)?
+                .into_owned();
+        storage.cookie_store.insert(cookie, &url)?;
+
+        let debug_output = format!("{storage:?}");
+        assert!(!debug_output.contains("super-secret-cookie"));
+        Ok(())
+    }
 }

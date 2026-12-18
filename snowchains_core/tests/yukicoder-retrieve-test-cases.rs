@@ -3,9 +3,7 @@
 use insta::{assert_debug_snapshot, assert_json_snapshot};
 use maplit::btreeset;
 use reqwest::{Method, StatusCode};
-use snowchains_core::web::{
-    RetrieveTestCases, StatusCodeColor, Yukicoder, YukicoderRetrieveTestCasesTargets,
-};
+use snowchains_core::web::{StatusCodeColor, Yukicoder, YukicoderRetrieveTestCasesTargets};
 use std::{
     fmt,
     io::{self, Read as _},
@@ -75,21 +73,17 @@ fn test(target: Target) -> anyhow::Result<()> {
 
     let mut messages = vec![];
 
-    let outcome = Yukicoder::exec(RetrieveTestCases {
-        targets: match target {
-            Target::Contest(contest) => {
-                YukicoderRetrieveTestCasesTargets::Contest(contest.to_string(), None)
-            }
-            Target::ProblemNo(problem_no) => {
-                YukicoderRetrieveTestCasesTargets::ProblemNos(btreeset!(problem_no.to_string()))
-            }
-        },
-        credentials: (),
-        full: None,
-        cookie_storage: (),
-        timeout: TIMEOUT,
-        shell: Shell(&mut messages),
-    })?;
+    let targets = match target {
+        Target::Contest(contest) => {
+            YukicoderRetrieveTestCasesTargets::Contest(contest.to_string(), None)
+        }
+        Target::ProblemNo(problem_no) => {
+            YukicoderRetrieveTestCasesTargets::ProblemNos(btreeset!(problem_no.to_string()))
+        }
+    };
+
+    let outcome =
+        Yukicoder::new(TIMEOUT, Shell(&mut messages))?.retrieve_test_cases(&targets, None)?;
 
     let target = match target {
         Target::Contest(contest) => format!("contest_{contest}"),

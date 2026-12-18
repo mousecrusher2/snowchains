@@ -1,14 +1,14 @@
 use crate::{
+    align_left, align_right,
     testsuite::{
         BatchTestSuite, InteractiveTestSuite, Match, PartialBatchTestCase, PositiveFinite,
         TestSuite,
     },
     web::{
-        AnsiColored, CaseConverted, CookieStorage, Exec, LowerCase, Participate,
-        ParticipateOutcome, ProblemInContest, ProblemsInContest, ResponseExt as _,
-        RetrieveSubmissionSummaries, RetrieveTestCases, RetrieveTestCasesOutcome,
+        AnsiColored, CaseConverted, CookieStorage, LowerCase, ParticipateOutcome, ProblemInContest,
+        ProblemsInContest, ResponseExt as _, RetrieveTestCasesOutcome,
         RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest, Session,
-        SessionMut, Shell, Submit, SubmitOutcome, WatchSubmissions,
+        SessionMut, Shell, SubmitOutcome,
     },
 };
 use anyhow::{Context as _, anyhow, bail};
@@ -24,10 +24,7 @@ use scraper::{ElementRef, Html, Selector};
 use serde::{Deserialize, Serialize, Serializer};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
-    convert::Infallible,
-    fmt,
-    hash::Hash,
-    io,
+    fmt, io,
     str::FromStr,
     sync::LazyLock,
     time::Duration,
@@ -55,97 +52,67 @@ pub fn contest_id_from_url(url: &Url) -> anyhow::Result<String> {
         .with_context(|| "Could not extract contest ID of the problem")
 }
 
-/// Operations for `atcoder.jp`.
+/// Client for `atcoder.jp`.
 ///
-/// Operations that require authentication expect session cookies to be present in
-/// [`CookieStorage`]; username/password login is not supported.
-#[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
-pub enum Atcoder {}
+/// Operations that require authentication expect session cookies to be present in the
+/// [`CookieStorage`] passed to [`Self::new`]; username/password login is not supported.
+#[derive(Debug)]
+pub struct Atcoder<S> {
+    sess: Session<S>,
+}
 
-impl Atcoder {
-    /// Executes operation `A` against `atcoder.jp`.
+impl<S: Shell> Atcoder<S> {
+    /// Creates a new client for `atcoder.jp`.
     ///
     /// # Errors
     ///
-    /// Returns an error if the operation fails, e.g. on a network error or an
-    /// unexpected response.
-    pub fn exec<A>(args: A) -> anyhow::Result<<Self as Exec<A>>::Output>
-    where
-        Self: Exec<A>,
-    {
-        <Self as Exec<_>>::exec(args)
+    /// Returns an error if the underlying HTTP client cannot be initialized.
+    pub fn new(
+        cookie_storage: CookieStorage,
+        timeout: Option<Duration>,
+        shell: S,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            sess: Session::new(timeout, Some(cookie_storage), shell)?,
+        })
     }
-}
 
-impl<S: Shell> Exec<Participate<AtcoderParticipateTarget, (), CookieStorage, S>> for Atcoder {
-    type Output = ParticipateOutcome;
-
-    fn exec(
-        args: Participate<AtcoderParticipateTarget, (), CookieStorage, S>,
-    ) -> anyhow::Result<ParticipateOutcome> {
-        let Participate {
-            target: AtcoderParticipateTarget { contest },
-            credentials: (),
-            cookie_storage,
-            timeout,
-            shell,
-        } = args;
-
+    /// Registers the current user for `contest` on `atcoder.jp`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the session is not logged in, the contest does not exist, or an HTTP
+    /// request fails.
+    pub fn participate(self, contest: &str) -> anyhow::Result<ParticipateOutcome> {
         let contest = CaseConverted::new(contest);
-        let sess = Session::new(timeout, Some(cookie_storage), shell)?;
-        participate(sess, &contest, true)
+        participate(self.sess, &contest, true)
     }
-}
 
-impl<S: Shell> Exec<RetrieveTestCases<ProblemsInContest, (), Infallible, CookieStorage, S>>
-    for Atcoder
-{
-    type Output = RetrieveTestCasesOutcome;
-
-    fn exec(
-        args: RetrieveTestCases<ProblemsInContest, (), Infallible, CookieStorage, S>,
+    /// Retrieves sample test cases for `targets` from `atcoder.jp`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any requested problem cannot be found, an HTTP request fails, or the
+    /// response cannot be parsed.
+    pub fn retrieve_test_cases(
+        self,
+        targets: &ProblemsInContest,
     ) -> anyhow::Result<RetrieveTestCasesOutcome> {
-        let RetrieveTestCases {
-            targets,
-            credentials: (),
-            full: _,
-            cookie_storage,
-            timeout,
-            shell,
-        } = args;
-
-        let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
-
-        retrieve_sample_test_cases(&mut sess, &targets)
+        retrieve_sample_test_cases(self.sess, targets)
     }
-}
 
-impl<S: Shell>
-    Exec<
-        RetrieveSubmissionSummaries<AtcoderRetrieveSubmissionSummariesTarget, (), CookieStorage, S>,
-    > for Atcoder
-{
-    type Output = AtcoderRetrieveSubmissionSummariesOutcome;
-
-    fn exec(
-        args: RetrieveSubmissionSummaries<
-            AtcoderRetrieveSubmissionSummariesTarget,
-            (),
-            CookieStorage,
-            S,
-        >,
+    /// Retrieves all of the current user's submission summaries for `contest` on `atcoder.jp`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the session is not logged in, an HTTP request fails, or the
+    /// submissions table cannot be parsed.
+    pub fn retrieve_submission_summaries(
+        self,
+        contest: &str,
     ) -> anyhow::Result<AtcoderRetrieveSubmissionSummariesOutcome> {
-        let RetrieveSubmissionSummaries {
-            target: AtcoderRetrieveSubmissionSummariesTarget { contest },
-            credentials: (),
-            cookie_storage,
-            timeout,
-            shell,
-        } = args;
-
+        let Self { mut sess } = self;
         let contest = CaseConverted::<LowerCase>::new(contest);
-
-        let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
 
         let (mut summaries, num_pages) = retrieve_submission_summaries(&mut sess, &contest, 1)?;
 
@@ -156,24 +123,22 @@ impl<S: Shell>
 
         Ok(AtcoderRetrieveSubmissionSummariesOutcome { summaries })
     }
-}
 
-impl<S: Shell> Exec<Submit<ProblemInContest, (), CookieStorage, S>> for Atcoder {
-    type Output = SubmitOutcome;
-
-    fn exec(args: Submit<ProblemInContest, (), CookieStorage, S>) -> anyhow::Result<SubmitOutcome> {
-        let Submit {
-            target,
-            credentials: (),
-            language_id,
-            code,
-            watch_submission,
-            cookie_storage,
-            timeout,
-            shell,
-        } = args;
-
-        let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
+    /// Submits `code` for `target` on `atcoder.jp`, optionally watching submission progress until
+    /// judging finishes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the session is not logged in, the target problem cannot be resolved,
+    /// the submission is rejected, or an HTTP request fails.
+    pub fn submit(
+        self,
+        target: &ProblemInContest,
+        language_id: &str,
+        code: &str,
+        watch_submission: bool,
+    ) -> anyhow::Result<SubmitOutcome> {
+        let Self { mut sess } = self;
 
         let (contest, url) = match target {
             ProblemInContest::Index { contest, problem } => {
@@ -184,14 +149,14 @@ impl<S: Shell> Exec<Submit<ProblemInContest, (), CookieStorage, S>> for Atcoder 
                 let (_, url) = tasks_page
                     .extract_task_indexes_and_urls()?
                     .into_iter()
-                    .find(|(name, _)| name.eq_ignore_ascii_case(&problem))
+                    .find(|(name, _)| name.eq_ignore_ascii_case(problem))
                     .with_context(|| format!("No such problem: `{problem}`"))?;
 
                 (contest, url)
             }
             ProblemInContest::Url { url } => {
-                let contest = CaseConverted::new(contest_id_from_url(&url)?);
-                (contest, url)
+                let contest = CaseConverted::new(contest_id_from_url(url)?);
+                (contest, url.clone())
             }
         };
 
@@ -213,8 +178,8 @@ impl<S: Shell> Exec<Submit<ProblemInContest, (), CookieStorage, S>> for Atcoder 
             .post(url!("/contests/{}/submit", contest))
             .form(&hashmap! {
                 "data.TaskScreenName" => &*problem_screen_name,
-                "data.LanguageId" => language_id.as_ref(),
-                "sourceCode" => code.as_ref(),
+                "data.LanguageId" => language_id,
+                "sourceCode" => code,
                 "csrf_token" => &csrf_token,
             })
             .colorize_status_code(&[302], (), ..)
@@ -247,27 +212,17 @@ impl<S: Shell> Exec<Submit<ProblemInContest, (), CookieStorage, S>> for Atcoder 
             bail!("Submission rejected");
         }
     }
-}
 
-impl<S: Shell> Exec<WatchSubmissions<AtcoderWatchSubmissionsTarget, (), CookieStorage, S>>
-    for Atcoder
-{
-    type Output = ();
-
-    fn exec(
-        args: WatchSubmissions<AtcoderWatchSubmissionsTarget, (), CookieStorage, S>,
-    ) -> anyhow::Result<()> {
-        let WatchSubmissions {
-            target: AtcoderWatchSubmissionsTarget { contest },
-            credentials: (),
-            cookie_storage,
-            timeout,
-            mut shell,
-        } = args;
-
+    /// Displays the current user's submissions for `contest` on `atcoder.jp`, polling live status
+    /// if any submission is still being judged.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the session is not logged in, an HTTP request fails, or writing to
+    /// the shell fails.
+    pub fn watch_submissions(self, contest: &str) -> anyhow::Result<()> {
+        let Self { mut sess } = self;
         let contest = CaseConverted::<LowerCase>::new(contest);
-
-        let mut sess = Session::new(timeout, Some(cookie_storage), &mut shell)?;
 
         let (summaries, _) = retrieve_submission_summaries(&mut sess, &contest, 1)?;
 
@@ -279,27 +234,13 @@ impl<S: Shell> Exec<WatchSubmissions<AtcoderWatchSubmissionsTarget, (), CookieSt
             watch_submissions(sess, &contest, &summaries)?;
         } else {
             let table = AnsiColored::new(|w| print_submissions(w, &summaries))?;
-            shell.print_ansi(table.get())?;
+            sess.shell.print_ansi(table.get())?;
         }
         Ok(())
     }
 }
 
-/// Target contest for [`Participate`] on [`Atcoder`].
-#[derive(Debug)]
-pub struct AtcoderParticipateTarget {
-    /// Contest identifier (e.g. `"abc162"`).
-    pub contest: String,
-}
-
-/// Target contest for [`RetrieveSubmissionSummaries`] on [`Atcoder`].
-#[derive(Debug)]
-pub struct AtcoderRetrieveSubmissionSummariesTarget {
-    /// Contest identifier (e.g. `"abc162"`).
-    pub contest: String,
-}
-
-/// User submission summaries retrieved from [`Atcoder`].
+/// User submission summaries retrieved from [`Atcoder::retrieve_submission_summaries`].
 #[non_exhaustive]
 #[derive(Debug, Serialize)]
 pub struct AtcoderRetrieveSubmissionSummariesOutcome {
@@ -316,13 +257,6 @@ impl AtcoderRetrieveSubmissionSummariesOutcome {
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("should not fail")
     }
-}
-
-/// Target contest for [`WatchSubmissions`] on [`Atcoder`].
-#[derive(Debug)]
-pub struct AtcoderWatchSubmissionsTarget {
-    /// Contest identifier (e.g. `"abc162"`).
-    pub contest: String,
 }
 
 #[expect(clippy::too_many_lines)]
@@ -880,16 +814,6 @@ fn watch_submissions(
     }
 
     Ok(())
-}
-
-fn align_left(s: &str, n: usize) -> String {
-    let spaces = n.saturating_sub(s.width());
-    s.chars().chain(itertools::repeat_n(' ', spaces)).collect()
-}
-
-fn align_right(s: &str, n: usize) -> String {
-    let spaces = n.saturating_sub(s.width());
-    itertools::repeat_n(' ', spaces).chain(s.chars()).collect()
 }
 
 #[derive(Debug)]

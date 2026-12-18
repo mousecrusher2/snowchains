@@ -2,10 +2,7 @@
 
 use insta::{assert_debug_snapshot, assert_json_snapshot};
 use reqwest::{Method, StatusCode};
-use snowchains_core::web::{
-    Codeforces, CodeforcesRetrieveSampleTestCasesCredentials, CookieStorage, ProblemsInContest,
-    RetrieveTestCases, StatusCodeColor,
-};
+use snowchains_core::web::{Codeforces, CookieStorage, ProblemsInContest, StatusCodeColor};
 use std::{
     fmt,
     io::{self, Read as _},
@@ -85,19 +82,18 @@ fn test(
     let mut messages = vec![];
     let cookies_dir = tempfile::tempdir()?;
 
-    let outcome = Codeforces::exec(RetrieveTestCases {
-        targets: ProblemsInContest::Indexes {
+    let outcome = Codeforces::new(
+        CookieStorage::with_jsonl(cookies_dir.path().join("cookies.jsonl"))?,
+        TIMEOUT,
+        Shell(&mut messages),
+    )?
+    .retrieve_test_cases(
+        &ProblemsInContest::Indexes {
             contest: contest.to_owned(),
             problems: None,
         },
-        credentials: CodeforcesRetrieveSampleTestCasesCredentials {
-            username_and_password: &mut { username_and_password },
-        },
-        full: None,
-        cookie_storage: CookieStorage::with_jsonl(cookies_dir.path().join("cookies.jsonl"))?,
-        timeout: TIMEOUT,
-        shell: Shell(&mut messages),
-    })?;
+        username_and_password,
+    )?;
 
     assert_json_snapshot!(format!("{}_samples_outcome", contest), outcome);
     assert_debug_snapshot!(format!("{}_samples_messages", contest), messages);

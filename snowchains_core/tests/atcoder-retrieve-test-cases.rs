@@ -2,9 +2,7 @@
 
 use insta::{assert_debug_snapshot, assert_json_snapshot};
 use reqwest::{Method, StatusCode};
-use snowchains_core::web::{
-    Atcoder, CookieStorage, ProblemsInContest, RetrieveTestCases, StatusCodeColor,
-};
+use snowchains_core::web::{Atcoder, CookieStorage, ProblemsInContest, StatusCodeColor};
 use std::{
     fmt,
     io::{self, Read as _},
@@ -111,16 +109,14 @@ fn test(contest: &str) -> anyhow::Result<()> {
     let mut messages = vec![];
     let cookies_dir = tempfile::tempdir()?;
 
-    let outcome = Atcoder::exec(RetrieveTestCases {
-        targets: ProblemsInContest::Indexes {
-            contest: contest.to_owned(),
-            problems: None,
-        },
-        credentials: (),
-        full: None,
-        cookie_storage: CookieStorage::with_jsonl(cookies_dir.path().join("cookies.jsonl"))?,
-        timeout: TIMEOUT,
-        shell: Shell(&mut messages),
+    let outcome = Atcoder::new(
+        CookieStorage::with_jsonl(cookies_dir.path().join("cookies.jsonl"))?,
+        TIMEOUT,
+        Shell(&mut messages),
+    )?
+    .retrieve_test_cases(&ProblemsInContest::Indexes {
+        contest: contest.to_owned(),
+        problems: None,
     })?;
 
     assert_json_snapshot!(format!("{}_samples_outcome", contest), outcome);

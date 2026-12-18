@@ -1,11 +1,10 @@
 use crate::{
     testsuite::{BatchTestSuite, Match, PartialBatchTestCase, TestSuite},
     web::{
-        CookieStorage, Exec, Login, LoginOutcome, Participate, ParticipateOutcome,
-        ProblemInContest, ProblemsInContest, ResponseExt as _, RetrieveTestCases,
-        RetrieveTestCasesOutcome, RetrieveTestCasesOutcomeProblem,
-        RetrieveTestCasesOutcomeProblemContest, Session, SessionMut, Shell, Submit, SubmitOutcome,
-        codeforces::api::SessionMutExt as _,
+        CookieStorage, ElementRefExt as _, LoginOutcome, ParticipateOutcome, ProblemInContest,
+        ProblemsInContest, ResponseExt as _, RetrieveTestCasesOutcome,
+        RetrieveTestCasesOutcomeProblem, RetrieveTestCasesOutcomeProblemContest, Session,
+        SessionMut, Shell, SubmitOutcome, codeforces::api::SessionMutExt as _,
     },
 };
 use anyhow::{Context as _, bail};
@@ -13,10 +12,10 @@ use easy_ext::ext;
 use indexmap::indexmap;
 use itertools::Itertools as _;
 use maplit::btreemap;
-use scraper::{ElementRef, Html, Node, Selector};
+use scraper::{Html, Node, Selector};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    convert::Infallible,
+    fmt,
     sync::LazyLock,
     time::Duration,
 };
@@ -34,134 +33,85 @@ pub fn contest_id_from_url(url: &Url) -> anyhow::Result<u64> {
 
 static BASE_URL: LazyLock<Url> = lazy_url!("https://codeforces.com");
 
-/// Operations for Codeforces (`codeforces.com`).
-#[derive(Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
-pub enum Codeforces {}
+/// Client for Codeforces (`codeforces.com`).
+#[derive(Debug)]
+pub struct Codeforces<S> {
+    sess: Session<S>,
+}
 
-impl Codeforces {
-    /// Executes operation `A` against Codeforces.
+impl<S: Shell> Codeforces<S> {
+    /// Creates a new client for Codeforces.
     ///
     /// # Errors
     ///
-    /// Returns an error if the operation fails, e.g. on a network error or an
-    /// unexpected response.
-    pub fn exec<A>(args: A) -> anyhow::Result<<Self as Exec<A>>::Output>
-    where
-        Self: Exec<A>,
-    {
-        <Self as Exec<_>>::exec(args)
+    /// Returns an error if the underlying HTTP client cannot be initialized.
+    pub fn new(
+        cookie_storage: CookieStorage,
+        timeout: Option<Duration>,
+        shell: S,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            sess: Session::new(timeout, Some(cookie_storage), shell)?,
+        })
     }
-}
 
-impl<S: Shell> Exec<Login<CodeforcesLoginCredentials<'_>, CookieStorage, S>> for Codeforces {
-    type Output = LoginOutcome;
-
-    fn exec(
-        args: Login<CodeforcesLoginCredentials<'_>, CookieStorage, S>,
+    /// Logs in to Codeforces using `username_and_password` if the current session is not already
+    /// authenticated.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `username_and_password` fails or an HTTP request fails.
+    pub fn login(
+        self,
+        username_and_password: impl FnMut() -> anyhow::Result<(String, String)>,
     ) -> anyhow::Result<LoginOutcome> {
-        let Login {
-            credentials:
-                CodeforcesLoginCredentials {
-                    username_and_password,
-                },
-            cookie_storage,
-            timeout,
-            shell,
-        } = args;
-
-        let sess = Session::new(timeout, Some(cookie_storage), shell)?;
-        let (outcome, _) = login(sess, username_and_password)?;
+        let (outcome, _) = login(self.sess, username_and_password)?;
         Ok(outcome)
     }
-}
 
-impl<S: Shell>
-    Exec<
-        Participate<
-            CodeforcesParticipateTarget,
-            CodeforcesParticipateCredentials<'_>,
-            CookieStorage,
-            S,
-        >,
-    > for Codeforces
-{
-    type Output = ParticipateOutcome;
-
-    fn exec(
-        args: Participate<
-            CodeforcesParticipateTarget,
-            CodeforcesParticipateCredentials<'_>,
-            CookieStorage,
-            S,
-        >,
+    /// Registers the current user for `contest` on Codeforces.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `contest` is not a valid numeric contest ID, logging in fails, the
+    /// contest does not exist, or an HTTP request fails.
+    pub fn participate(
+        self,
+        contest: &str,
+        username_and_password: impl FnMut() -> anyhow::Result<(String, String)>,
     ) -> anyhow::Result<ParticipateOutcome> {
-        let Participate {
-            target: CodeforcesParticipateTarget { contest },
-            credentials:
-                CodeforcesParticipateCredentials {
-                    username_and_password,
-                },
-            cookie_storage,
-            timeout,
-            shell,
-        } = args;
-
-        let contest = parse_contest_id(&contest)?;
-        let sess = Session::new(timeout, Some(cookie_storage), shell)?;
-        let (outcome, _, _) = participate(sess, username_and_password, contest)?;
+        let contest = parse_contest_id(contest)?;
+        let (outcome, _, _) = participate(self.sess, username_and_password, contest)?;
         Ok(outcome)
     }
-}
 
-impl<S: Shell>
-    Exec<
-        RetrieveTestCases<
-            ProblemsInContest,
-            CodeforcesRetrieveSampleTestCasesCredentials<'_>,
-            Infallible,
-            CookieStorage,
-            S,
-        >,
-    > for Codeforces
-{
-    type Output = RetrieveTestCasesOutcome;
-
-    fn exec(
-        args: RetrieveTestCases<
-            ProblemsInContest,
-            CodeforcesRetrieveSampleTestCasesCredentials<'_>,
-            Infallible,
-            CookieStorage,
-            S,
-        >,
+    /// Retrieves sample test cases for `targets` from Codeforces.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if logging in fails, any target contest or problem cannot be found, an
+    /// HTTP request fails, or a problem page cannot be parsed.
+    pub fn retrieve_test_cases(
+        self,
+        targets: &ProblemsInContest,
+        mut username_and_password: impl FnMut() -> anyhow::Result<(String, String)>,
     ) -> anyhow::Result<RetrieveTestCasesOutcome> {
-        let RetrieveTestCases {
-            targets,
-            credentials:
-                CodeforcesRetrieveSampleTestCasesCredentials {
-                    mut username_and_password,
-                },
-            full: _,
-            cookie_storage,
-            timeout,
-            shell,
-        } = args;
+        let Self { mut sess } = self;
 
         let targets = match targets {
             ProblemsInContest::Indexes { contest, problems } => {
-                btreemap!(parse_contest_id(&contest)? => problems)
+                btreemap!(parse_contest_id(contest)? => problems.clone())
             }
             ProblemsInContest::Urls { urls } => {
                 let mut targets: BTreeMap<_, BTreeSet<_>> = btreemap!();
                 for url in urls {
-                    let (contest, problem) = parse_problem_url(&url)?;
+                    let (contest, problem) = parse_problem_url(url)?;
                     targets.entry(contest).or_default().insert(problem);
                 }
                 targets.into_iter().map(|(k, v)| (k, Some(v))).collect()
             }
         };
 
-        let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
         let mut outcome = RetrieveTestCasesOutcome { problems: vec![] };
 
         for (contest, problems) in targets {
@@ -226,42 +176,36 @@ impl<S: Shell>
 
         Ok(outcome)
     }
-}
 
-impl<S: Shell> Exec<Submit<ProblemInContest, CodeforcesSubmitCredentials<'_>, CookieStorage, S>>
-    for Codeforces
-{
-    type Output = SubmitOutcome;
-
-    fn exec(
-        args: Submit<ProblemInContest, CodeforcesSubmitCredentials<'_>, CookieStorage, S>,
-    ) -> anyhow::Result<SubmitOutcome> {
-        let Submit {
-            target,
-            credentials:
-                CodeforcesSubmitCredentials {
-                    username_and_password,
-                    api_key,
-                    api_secret,
-                },
-            language_id,
-            code,
-            watch_submission,
-            cookie_storage,
-            timeout,
-            mut shell,
-        } = args;
-
-        if watch_submission {
-            shell.warn("`watch_submissions` in Codeforces is not yet supported")?;
-        }
+    /// Submits `code` for `target` on Codeforces.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if logging in fails, the target problem cannot be resolved, the submission
+    /// is rejected, or an HTTP/API request fails.
+    pub fn submit<F>(
+        self,
+        target: &ProblemInContest,
+        language_id: &str,
+        code: &str,
+        credentials: CodeforcesSubmitCredentials<F>,
+    ) -> anyhow::Result<SubmitOutcome>
+    where
+        F: FnMut() -> anyhow::Result<(String, String)>,
+    {
+        let Self { mut sess } = self;
+        let CodeforcesSubmitCredentials {
+            username_and_password,
+            api_key,
+            api_secret,
+        } = credentials;
 
         let (contest_id, problem_index) = match target {
-            ProblemInContest::Index { contest, problem } => (parse_contest_id(&contest)?, problem),
-            ProblemInContest::Url { url } => parse_problem_url(&url)?,
+            ProblemInContest::Index { contest, problem } => {
+                (parse_contest_id(contest)?, problem.clone())
+            }
+            ProblemInContest::Url { url } => parse_problem_url(url)?,
         };
-
-        let mut sess = Session::new(timeout, Some(cookie_storage), shell)?;
 
         let (_, _, handle) = participate(&mut sess, username_and_password, contest_id)?;
 
@@ -287,8 +231,8 @@ impl<S: Shell> Exec<Submit<ProblemInContest, CodeforcesSubmitCredentials<'_>, Co
         payload.insert("contestId".to_owned(), contest_id.to_string());
         payload.insert("submittedProblemIndex".to_owned(), problem.index);
         payload.insert("tabSize".to_owned(), "4".to_owned());
-        payload.insert("programTypeId".to_owned(), language_id);
-        payload.insert("source".to_owned(), code);
+        payload.insert("programTypeId".to_owned(), language_id.to_owned());
+        payload.insert("source".to_owned(), code.to_owned());
 
         let res = sess
             .post(url)
@@ -318,41 +262,21 @@ impl<S: Shell> Exec<Submit<ProblemInContest, CodeforcesSubmitCredentials<'_>, Co
     }
 }
 
-/// Credentials for [`Login`] on [`Codeforces`].
-pub struct CodeforcesLoginCredentials<'closures> {
-    /// Callback invoked (possibly repeatedly on login failure) to obtain `(handle_or_email,
-    /// password)`.
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
-}
-
-/// Target contest for [`Participate`] on [`Codeforces`].
-#[derive(Debug)]
-pub struct CodeforcesParticipateTarget {
-    /// Numeric contest ID as a string (e.g. `"340"`).
-    pub contest: String,
-}
-
-/// Credentials for [`Participate`] on [`Codeforces`].
-pub struct CodeforcesParticipateCredentials<'closures> {
+/// Credentials for [`Codeforces::submit`].
+pub struct CodeforcesSubmitCredentials<F> {
     /// Callback used to obtain `(handle_or_email, password)` if the session is not yet logged in.
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
-}
-
-/// Credentials for [`RetrieveTestCases`] on [`Codeforces`].
-pub struct CodeforcesRetrieveSampleTestCasesCredentials<'closures> {
-    /// Callback used to obtain `(handle_or_email, password)` if logging in is required to access
-    /// the contest.
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
-}
-
-/// Credentials for [`Submit`] on [`Codeforces`].
-pub struct CodeforcesSubmitCredentials<'closures> {
-    /// Callback used to obtain `(handle_or_email, password)` if the session is not yet logged in.
-    pub username_and_password: &'closures mut dyn FnMut() -> anyhow::Result<(String, String)>,
+    pub username_and_password: F,
     /// Codeforces API key used to query the submitted solution's status.
     pub api_key: String,
     /// Codeforces API secret corresponding to [`Self::api_key`].
     pub api_secret: String,
+}
+
+impl<F> fmt::Debug for CodeforcesSubmitCredentials<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CodeforcesSubmitCredentials")
+            .finish_non_exhaustive()
+    }
 }
 
 fn parse_contest_id(s: &str) -> anyhow::Result<u64> {
@@ -517,20 +441,6 @@ impl Html {
     }
 
     fn extract_test_cases(&self) -> anyhow::Result<TestSuite> {
-        #[ext]
-        impl ElementRef<'_> {
-            fn fold_text_and_br(&self) -> String {
-                self.children().fold(String::new(), |mut ret, node| {
-                    match node.value() {
-                        Node::Text(t) => ret += t,
-                        Node::Element(e) if e.name() == "br" => ret.push('\n'),
-                        _ => {}
-                    }
-                    ret
-                })
-            }
-        }
-
         let timelimit = self
             .select(static_selector!("#pageContent div.time-limit"))
             .flat_map(|r| r.text())
@@ -830,5 +740,27 @@ mod api {
             let ApiErr(msg) = res.json()?;
             Err(anyhow!("API error: {msg:?}"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CodeforcesSubmitCredentials;
+
+    #[test]
+    fn submit_credentials_debug_redacts_secrets() {
+        fn prompt() -> anyhow::Result<(String, String)> {
+            unimplemented!()
+        }
+
+        let creds = CodeforcesSubmitCredentials {
+            username_and_password: prompt as fn() -> anyhow::Result<(String, String)>,
+            api_key: "super-secret-api-key".to_owned(),
+            api_secret: "super-secret-api-secret".to_owned(),
+        };
+
+        let debug_output = format!("{creds:?}");
+        assert!(!debug_output.contains("super-secret-api-key"));
+        assert!(!debug_output.contains("super-secret-api-secret"));
     }
 }
